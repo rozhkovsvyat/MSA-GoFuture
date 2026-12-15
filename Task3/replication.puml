@@ -1,0 +1,54 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+skinparam databaseBorderColor #D93025
+rectangle "RU-1\nYandex Cloud\nregional cell" as ru #FFF0F0
+rectangle "RU PostgreSQL\nprimary + 2 AZ standbys" as rup #FFF0F0
+queue "RU Kafka\nRF=3" as ruk #FFF0F0
+storage "RU object storage" as ruo #FFF0F0
+rectangle "SEA-SG-1\nAWS Singapore\nregional cell" as sg #FFF0F0
+rectangle "SEA-SG PostgreSQL\nprimary + 2 AZ standbys" as sgp #FFF0F0
+queue "SEA-SG Kafka\nRF=3" as sgk #FFF0F0
+storage "SEA-SG object storage" as sgo #FFF0F0
+rectangle "SEA-ID-1\nAWS Jakarta\nregional cell" as id #FFF0F0
+rectangle "SEA-ID PostgreSQL\nprimary + 2 AZ standbys" as idp #FFF0F0
+queue "SEA-ID Kafka\nRF=3" as idk #FFF0F0
+storage "SEA-ID object storage" as ido #FFF0F0
+rectangle "LATAM-BR-1\nAWS São Paulo\nregional cell" as br #FFF0F0
+rectangle "LATAM-BR PostgreSQL\nprimary + 2 AZ standbys" as brp #FFF0F0
+queue "LATAM-BR Kafka\nRF=3" as brk #FFF0F0
+storage "LATAM-BR object storage" as bro #FFF0F0
+rectangle "Sanitized analytics exchange\nregion aggregates only" as exchange #FFF0F0
+ru ..> rup : owns
+ru ..> ruk : owns
+ru ..> ruo : owns
+sg ..> sgp : owns
+sg ..> sgk : owns
+sg ..> sgo : owns
+id ..> idp : owns
+id ..> idk : owns
+id ..> ido : owns
+br ..> brp : owns
+br ..> brk : owns
+br ..> bro : owns
+rup -[#D93025]-> rup : sync WAL
+sgp -[#D93025]-> sgp : sync WAL
+idp -[#D93025]-> idp : sync WAL
+brp -[#D93025]-> brp : sync WAL
+ruk -[#D93025,dashed]-> exchange : async aggregate
+sgk -[#D93025,dashed]-> exchange : async aggregate
+idk -[#D93025,dashed]-> exchange : async aggregate
+brk -[#D93025,dashed]-> exchange : async aggregate
+note bottom
+PII, precise location and payment ledger remain inside a jurisdictional cell.
+Only tokenized aggregates cross cells.
+end note
+legend
+|= color |= meaning |
+| red border | To-Be component or relation |
+| solid | same-cell synchronous durability |
+| dashed | cross-cell asynchronous, filtered |
+endlegend
+@enduml

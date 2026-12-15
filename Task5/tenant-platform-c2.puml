@@ -1,0 +1,39 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+actor "Partner admin" as admin
+actor "Partner API client" as apiClient
+rectangle "Partner Portal / API Gateway\nOIDC + tenant context" as gateway #FFF0F0
+rectangle "Identity Provider\nSSO + MFA" as idp #FFF0F0
+rectangle "IAM / Policy Service\nroles, scopes, region" as iam #FFF0F0
+rectangle "Tenant Registry\nregion, tier, quotas" as registry #FFF0F0
+rectangle "Onboarding Provisioner\nschema, ACL, key, smoke test" as provisioner #FFF0F0
+rectangle "Domain services\nBooking / Driver / Pricing / Payments" as domains #EAF7EA
+queue "Regional Kafka\ntenant ACL" as kafka #FFF0F0
+database "Tenant data\nRLS or isolated schema/cell" as data #FFF0F0
+rectangle "Observability\nPrometheus, Loki, Alertmanager" as obs #FFF0F0
+admin --> gateway : onboard/manage
+apiClient --> gateway : tenant API
+gateway --> idp : login/token
+idp --> iam : identity + roles
+gateway --> iam : authorize
+iam --> registry : resolve tenant policy
+registry --> provisioner : PartnerOnboardingRequested
+provisioner --> kafka : ACL + events
+provisioner --> data : schema/key/probe
+gateway --> domains : authorized request
+domains --> kafka : domain events
+kafka --> data : tenant-scoped consumers
+domains ..> obs : metrics/logs/traces
+kafka ..> obs : lag/DLQ
+provisioner ..> obs : onboarding outcome
+note bottom
+Tenant id comes from verified token and route policy.
+A client-supplied tenant id cannot widen scope.
+end note
+legend
+<#D93025> red = To-Be IAM/onboarding/monitoring component
+endlegend
+@enduml

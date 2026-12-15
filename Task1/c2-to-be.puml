@@ -1,0 +1,50 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName Arial
+skinparam roundcorner 12
+actor "Пассажир / водитель" as user
+rectangle "Edge API Gateway\nGeo routing, auth, rate limit" as edge #E8F0FE
+rectangle "Booking Service\nTrip state" as booking #EAF7EA
+rectangle "Driver Service\nAvailability + location" as driver #EAF7EA
+rectangle "Pricing Service\nQuote + surge" as pricing #EAF7EA
+rectangle "Fraud Service\nRisk decision" as fraud #EAF7EA
+rectangle "Payments Service\nLocal payment state machine" as payments #EAF7EA
+rectangle "Payouts Service\nPartner payouts" as payouts #EAF7EA
+rectangle "Notification Service\nDelivery status" as notify #EAF7EA
+rectangle "Geography Service\nZones + indexes" as geo #EAF7EA
+rectangle "Analytics Platform\nFlink/Spark + ClickHouse" as analytics #EAF7EA
+queue "Kafka per regional cell\ncommands + domain events\nkey = regionId:aggregateId" as kafka #FFF4CC
+rectangle "Bank Integration Service\nKafka consumer + inbox/outbox\nsole bank adapter" as bankint #FCE4D6
+cloud "External bank APIs\nREST/SOAP/API" as bank #FCE4D6
+actor "Corporate partner" as partner
+user --> edge : REST/WebSocket
+partner --> edge : partner API
+edge --> booking : v1/v2 facade
+edge --> driver : location/update
+edge --> geo : resolve region
+booking --> kafka : BookingCreated
+kafka --> pricing : BookingCreated
+kafka --> driver : TripRequested
+kafka --> fraud : FraudCheckRequested
+pricing --> kafka : FareQuoted
+fraud --> kafka : FraudDecisioned
+kafka --> booking : decisions
+kafka --> payments : TripCompleted / Payment command
+payments --> kafka : bank.*.requested
+kafka --> bankint : bank.*.requested
+bankint --> bank : REST/SOAP/API
+bankint --> kafka : bank.*.completed/declined/unknown
+kafka --> payments : bank result
+payments --> kafka : PaymentCaptured/Failed
+kafka --> payouts : PaymentCaptured
+kafka --> notify : NotificationRequested
+kafka --> analytics : sanitized events
+geo --> kafka : RegionResolved
+note right of bankint
+Технический шлюз.
+Бизнес-решения и Saga
+остаются у доменных сервисов.
+end note
+@enduml
