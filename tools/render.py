@@ -9,5 +9,6 @@ puml=list(root.glob('Task*/*.puml'))
 if not puml:
  print('no diagrams'); sys.exit(1)
 for p in puml:
- subprocess.run(['java','-jar',jar,'-tsvg','-tpng',str(p)],cwd=root,check=True)
+ subprocess.run(['java','-jar',jar,'-tpng',str(p)],cwd=root,check=True)
+ subprocess.run(['java','-jar',jar,'-tsvg',str(p)],cwd=root,check=True)
  print('rendered',p.relative_to(root))
