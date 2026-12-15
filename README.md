@@ -21,7 +21,7 @@
 | [Task4](Task4/README.md) | поток данных в ML и BI, качество данных |
 | [Task5](Task5/README.md) | мультитенантность, IAM/SSO, onboarding и мониторинг |
 
-Общие ADR лежат в [ADR](ADR/). Источники и границы использования ИИ описаны в [AI-LOG.md](AI-LOG.md).
+Общие ADR лежат в [ADR](ADR/). Источники и границы использования ИИ описаны в [AI-LOG.md](AI-LOG.md). Результат гейта — [verification receipt](docs/verification.md).
 
 ## Проверка артефактов
 
