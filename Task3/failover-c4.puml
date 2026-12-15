@@ -11,13 +11,15 @@ rectangle "Same-region AZs\nactive-active" as az #FFF0F0
 rectangle "Standby cell\napproved jurisdiction" as standby #FFF0F0
 rectangle "Kafka + Postgres\nlocal durable state" as state #FFF0F0
 rectangle "SRE control plane\nAlertmanager + runbook" as sre #FFF0F0
+rectangle "Integration services\nBank / Maps / Push" as integrations #FFF0F0
 cloud "External bank / maps / push" as ext #F5F5F5
 user --> edge
 edge --> router
 router --> primary : healthy route
 primary --> az : local quorum
 primary --> state
-primary --> ext : through integration services
+primary --> integrations : Kafka commands
+integrations --> ext : REST/SOAP/API
 state --> standby : filtered async replication
 sre --> router : failover decision
 sre --> standby : promote warm cell
