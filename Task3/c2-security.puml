@@ -1,0 +1,28 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+actor "Client" as client
+rectangle "GeoDNS / Global LB" as dns #FFF0F0
+rectangle "WAF\nOWASP rules, bot, rate limit" as waf #FFF0F0
+rectangle "Firewall / security groups\nallow-list and egress policy" as fw #FFF0F0
+rectangle "API Gateway\nOIDC + tenant context" as api #FFF0F0
+rectangle "Regional services\nKafka + DB" as services #EAF7EA
+rectangle "Integration services\nBank / Maps / Push" as integrations #FFF0F0
+cloud "External providers" as ext
+client --> dns
+ dns --> waf
+waf --> fw
+fw --> api
+api --> services
+services --> integrations : Kafka commands
+integrations --> ext : provider API
+note right of fw
+East-west traffic uses mTLS and service identity.
+Only integration services have egress to providers.
+end note
+legend
+red border = introduced security control
+endlegend
+@enduml

@@ -1,0 +1,35 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+rectangle "Regional domain services\nBooking, Driver, Pricing, Fraud,\nPayments, Payouts, Geography, Notification" as sources #EAF7EA
+rectangle "Transactional outbox + CDC relay" as outbox #FFF0F0
+queue "Regional Kafka\nversioned domain events" as kafka #FFF0F0
+rectangle "Flink\nrealtime windows + features" as flink #FFF0F0
+rectangle "Spark\nbatch ETL + training" as spark #FFF0F0
+rectangle "Schema + Data Quality\nquarantine + lineage" as quality #FFF0F0
+database "Regional Feature Store" as features #FFF0F0
+rectangle "Model Registry\nshadow + rollout" as models #FFF0F0
+database "ClickHouse\ncurated marts" as clickhouse #FFF0F0
+rectangle "DataLens\nBI" as bilens #FFF0F0
+rectangle "Global sanitized exchange\naggregates only" as exchange #FFF0F0
+sources --> outbox : local transaction
+outbox --> kafka
+kafka --> quality
+quality --> flink : valid realtime
+quality --> spark : valid batch
+quality --> exchange : sanitized only
+flink --> features
+flink --> clickhouse
+spark --> models
+models --> features : approved model
+spark --> clickhouse : historical marts
+clickhouse --> bilens
+note bottom
+PII classification and region policy run before cross-cell exchange.
+end note
+legend
+<#D93025> red = To-Be data platform component
+endlegend
+@enduml
