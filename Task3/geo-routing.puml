@@ -1,0 +1,32 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+actor "Passenger / driver" as user
+rectangle "GeoDNS / Global Traffic Manager\nlatency + jurisdiction policy" as gtm #FFF0F0
+rectangle "WAF\nTLS, bot, rate and schema policy" as waf #FFF0F0
+rectangle "Health probes\nedge + Kafka + critical path" as health #FFF0F0
+rectangle "RU-1 cell" as ru #FFF0F0
+rectangle "SEA-SG-1 cell" as sg #FFF0F0
+rectangle "SEA-ID-1 cell" as id #FFF0F0
+rectangle "LATAM-BR-1 cell" as br #FFF0F0
+user --> gtm : DNS/HTTPS
+health --> gtm : healthy/unhealthy
+health --> ru
+health --> sg
+health --> id
+health --> br
+gtm --> waf : nearest allowed cell
+waf --> ru
+waf --> sg
+waf --> id
+waf --> br
+note right of gtm
+Routing key: user location + tenant jurisdiction.
+Failover requires healthy probe and residency policy.
+end note
+legend
+red border = To-Be addition
+endlegend
+@enduml

@@ -1,0 +1,33 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangleBorderColor #D93025
+actor "Passenger / driver" as user
+rectangle "Global Edge\nGeoDNS + WAF" as edge #FFF0F0
+rectangle "Cell Router\nhealth policy" as router #FFF0F0
+rectangle "Primary cell\nBooking/Driver/Pricing/Payments" as primary #FFF0F0
+rectangle "Same-region AZs\nactive-active" as az #FFF0F0
+rectangle "Standby cell\napproved jurisdiction" as standby #FFF0F0
+rectangle "Kafka + Postgres\nlocal durable state" as state #FFF0F0
+rectangle "SRE control plane\nAlertmanager + runbook" as sre #FFF0F0
+cloud "External bank / maps / push" as ext #F5F5F5
+user --> edge
+edge --> router
+router --> primary : healthy route
+primary --> az : local quorum
+primary --> state
+primary --> ext : through integration services
+state --> standby : filtered async replication
+sre --> router : failover decision
+sre --> standby : promote warm cell
+router --> standby : after policy gate
+primary ..> sre : health + SLO
+note bottom
+Points of failure: edge, cell ingress, Kafka quorum, Postgres quorum,
+external provider. Detection and RTO/RPO are in failover-scenarios.md.
+end note
+legend
+red border = To-Be addition
+endlegend
+@enduml

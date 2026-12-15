@@ -1,0 +1,39 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam defaultFontName Arial
+rectangle "Regional API Gateway\nhealth + auth" as edge #E8F0FE
+rectangle "Booking / Driver / Pricing\nFraud / Payments / Notification" as domains #EAF7EA
+queue "Kafka cell cluster\nRF=3, acks=all\nSchema Registry" as kafka #FFF4CC
+rectangle "Outbox relays + Inbox dedupe" as reliability #FCE4D6
+rectangle "Flink\nreal-time pricing, demand, fraud" as flink #E6E6FA
+rectangle "Spark\nbatch training" as spark #E6E6FA
+database "Feature Store" as features #E6E6FA
+database "ClickHouse\nregional analytics" as ch #E6E6FA
+rectangle "DataLens\nBI dashboards" as bi #E6E6FA
+rectangle "Prometheus + Grafana\nKafka/Postgres exporters" as prom #D9EAD3
+rectangle "Loki + Alertmanager\nOpenTelemetry + Tempo" as obs #D9EAD3
+rectangle "Bank Integration Service\nKafka commands -> bank API" as bankint #FCE4D6
+cloud "External bank" as bank #F5F5F5
+edge --> domains : REST/WebSocket
+ domains --> reliability : local transaction
+reliability --> kafka : publish/consume
+kafka --> domains : domain events
+kafka --> flink : streams
+flink --> features : features
+flink --> ch : aggregates
+kafka --> spark : batch input
+spark --> features : trained models
+ch --> bi : dashboards
+kafka --> bankint : bank commands
+bankint --> bank : REST/SOAP/API
+prom ..> domains : metrics
+prom ..> kafka : lag/replicas
+obs ..> domains : logs/traces
+obs ..> kafka : tracing/alerts
+note bottom of kafka
+Partition key: regionId:aggregateId.
+Raw PII remains in the regional cell.
+end note
+@enduml
