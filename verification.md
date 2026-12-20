@@ -18,8 +18,8 @@
 
 ```bash
 dotnet build PoC/GoFuture.Poc.csproj --nologo
-for id in $(dotnet PoC/bin/Debug/net8.0/GoFuture.Poc.dll --list | cut -f1); do
-  dotnet PoC/bin/Debug/net8.0/GoFuture.Poc.dll --sabotage "$id" > /dev/null 2>&1
+for id in $(dotnet PoC/bin/Debug/net10.0/GoFuture.Poc.dll --list | cut -f1); do
+  dotnet PoC/bin/Debug/net10.0/GoFuture.Poc.dll --sabotage "$id" > /dev/null 2>&1
   [ $? -eq 1 ] || echo "сценарий $id не краснеет"
 done
 ```
