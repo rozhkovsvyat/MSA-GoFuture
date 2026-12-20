@@ -1,13 +1,23 @@
 # Матрица ролей и доступа
 
-| Роль | Booking | Driver | Payments | Analytics | Tenant Admin | Операции |
+| Роль | Booking | Driver | Payments | Аналитика | Управление tenant | Операции |
 |---|---|---|---|---|---|---|
-| `PartnerOwner` | read/write своего tenant | read | read settlements | read tenant marts | manage users/policies | export по approval |
-| `PartnerDispatcher` | read/write trips | read availability | none | read operational | none | no bulk export |
-| `PartnerFinance` | read trip totals | none | read payout status | read finance marts | none | request reconciliation |
-| `PartnerAnalyst` | read aggregated | read aggregated | masked read | read tenant marts | none | no raw PII |
-| `SupportOperator` | read masked, ticket action | read masked | read masked status | none | none | break-glass with audit |
-| `PlatformSRE` | service health | service health | service health, no payload | pipeline health | no business data | incident action |
-| `TenantProvisioner` | none | none | none | none | create/config tenant | service account only |
+| `PartnerOwner` | чтение и запись своего tenant | чтение | чтение расчётов | витрины своего tenant | пользователи и политики | экспорт по согласованию |
+| `PartnerDispatcher` | чтение и запись поездок | чтение доступности | нет | оперативные панели | нет | без массового экспорта |
+| `PartnerFinance` | суммы поездок | нет | статус выплат | финансовые витрины | нет | запрос сверки |
+| `PartnerAnalyst` | агрегаты | агрегаты | маскированное чтение | витрины своего tenant | нет | без сырых ПДн |
+| `ApiClient` | создание и статус поездок через публичный API | нет | нет | нет | нет | только scope публичного API, без tenant-контура |
+| `SupportOperator` | маскированное чтение, действия по тикету | маскированное чтение | маскированный статус; решение по заявке пассажира на возврат — полный или частичный, команду отправляет Support Service | нет | нет | break-glass с аудитом |
+| `PaymentsOnCall` | нет | нет | разбор платежей, решения по runbook; ввод ответа провайдера в журнал шлюза по ключу операции, когда `status` недоступен дольше срока разбора, — только со второй подписью другого `PaymentsOnCall` ([ADR-007](../Task2/ADR-007-payment-gateways.md)) | финансовые витрины | нет | действия с тикетом и аудитом; ввести и подтвердить одну запись журнала один человек не может |
+| `FinanceController` | нет | нет | чтение выплат Payouts, остатков и удержаний водителей и ledger-отчётов Payments через бэк-офис-портал | нет | нет | сверка выплат с выпиской банка; создавать, менять и отменять выплаты, возвраты и записи ledger не может |
+| `ServiceOnCall` | логи, трассы и метрики, если Booking — его сервис | то же для Driver | то же для Payments и шлюзов | здоровье конвейера своего сервиса | нет | только свой сервис в своей ячейке, без ПДн: перезапуск и откат релиза по runbook; replay из DLQ сообщений, которые не обработала группа его сервиса, по тикету; роль ограничена ячейкой и tenant тикета |
+| `PlatformSRE` | здоровье сервиса | здоровье сервиса | здоровье без содержимого | здоровье конвейера | без бизнес-данных | действия по инциденту в своей ячейке; replay DLQ не выполняет |
+| `TenantProvisioner` | нет | нет | нет | нет | создание и настройка tenant | только сервисный аккаунт |
 
-SSO выдаёт identity. IAM policy добавляет `tenantId`, `regionId`, роли и scopes. API Gateway и каждый сервис проверяют claims. Права на сырые PII разделены от прав на агрегаты. Break-glass требует MFA, тикет и immutable audit.
+`FinanceController` — бухгалтер GoFuture. В AS-IS он контролировал выплаты водителям через админ-панель Django, в To-Be работает в бэк-офис-портале и только читает и сверяет.
+
+SSO выдаёт личность. IAM добавляет `tenantId`, `cellId`, роли и scopes. API Gateway и
+каждый сервис проверяют claims. Пул БД, кеш, поиск, файлы, топики партнёра, метрики и
+витрины используют тот же tenant context и отдельную базу партнёра
+([изоляция по ресурсам](isolation.md)). Права на сырые ПДн отделены от прав на
+агрегаты. Break-glass требует MFA, тикет и неизменяемый аудит.

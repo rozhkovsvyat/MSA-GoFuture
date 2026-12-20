@@ -1,15 +1,19 @@
 # Мониторинг мультитенантной среды
 
-Метрики имеют `regionId`, `tenantIdHash`, `service`, `tier` и `operation`. Сырые tenant names и PII в общие панели не попадают.
+Метрики имеют `cellId`, `tenantIdHash`, `service`, `tier` и `operation`. Имена
+партнёров и ПДн в общие панели не попадают. Партнёр видит свои панели через
+prom-label-proxy, который добавляет обязательную метку его `tenantIdHash`. Пороги ниже
+стартовые и подтверждаются нагрузочным прогоном для каждого tier.
 
 | Группа | Метрики | Алерт |
 |---|---|---|
-| SLO | request rate/error/latency per tenant | error > 1%, p95 выше tier SLO |
-| Quotas | CPU, storage, Kafka bytes, DB connections | > 80% за 10 мин |
-| Noisy neighbor | доля partitions, queue lag, throttles | один tenant > 25% cell capacity |
-| Security | denied policy, break-glass, unusual export | любой break-glass page, spike deny |
-| Onboarding | step duration, failed provision, smoke result | failure > 0 в production |
-| Data | RLS violation test, cross-tenant query deny | любой violation page |
-| Cost | cost per tenant/tier, forecast | budget > 90% |
+| SLO | rate, error и latency по tenant | error > 1 %, p95 выше SLO tier |
+| Квоты | CPU, хранение, байты Kafka, подключения к БД | > 80 % за 10 мин |
+| Шумный сосед | доля партиций, lag, троттлинг | один tenant > 25 % ёмкости ячейки |
+| Безопасность | отказы политики, break-glass, необычный экспорт | любой break-glass — page, всплеск отказов |
+| Изоляция | `tenant_isolation_checks_failed_total`, `tenant_mismatch` в DLQ | любое значение > 0 — page |
+| Подключение | длительность шагов, неудачные шаги, результат проверки после подключения | ошибка в production |
+| Стоимость | стоимость на tenant и tier, прогноз | > 90 % бюджета |
 
-Alertmanager маршрутизирует сигнал владельцу tenant и SRE. Dashboards используют row-level access, чтобы оператор видел только разрешённые tenants.
+Alertmanager маршрутизирует сигнал владельцу tenant и SRE. Панели используют row-level
+доступ, чтобы оператор видел только разрешённые tenants.

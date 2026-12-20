@@ -1,14 +1,29 @@
-# Автоматизированный onboarding партнёра
+# Автоматизированное подключение партнёра
 
-| Шаг | Владелец | Событие/эффект |
+Подключение — машина состояний в Tenant Registry ячейки. Команды создания ресурсов и
+их результаты идут через Kafka ([каталог](../Task2/event-catalog.md)); каждый шаг
+идемпотентен по `onboardingId` и шагу.
+
+| Шаг | Владелец | Событие или эффект |
 |---:|---|---|
-| 1 | Partner Portal | заявка `PartnerOnboardingRequested` |
-| 2 | Identity Service | организация и SSO connection созданы |
-| 3 | Tenant Registry | выбран region, tier, quotas, data policy |
-| 4 | Provisioner | schema/cell, Kafka ACL и encryption key подготовлены |
-| 5 | Policy Service | роли и API scopes опубликованы |
-| 6 | Integration Service | локальные map/payment endpoints проверены |
-| 7 | Smoke Runner | synthetic booking и tenant isolation test |
-| 8 | Partner Portal | `PartnerReady` и credentials handoff |
+| 1 | Портал партнёров | заявка организации: страна, юридические данные, планируемый сервис |
+| 2 | Tenant Registry | проверка критериев: свои данные, пользователи с ролями, настройки, договор и расчёты. Не проходит — заявка уходит в реестр API-клиентов |
+| 3 | Человек: юрист и менеджер партнёров | договор и правовая проверка страны; tier: общая ячейка или выделенная |
+| 4 | Tenant Registry | `PartnerOnboardingRequested`; выбраны ячейка, tier, квоты и политика данных |
+| 5 | Tenant Registry → Provisioner | `TenantProvisionRequested` по шагам: `database`, `kafka`, `cache`, `search`, `storage`, `keys`; для регулируемых — `dedicated_cell` |
+| 6 | Provisioner → Tenant Registry | `TenantProvisionCompleted` или `TenantProvisionFailed` по каждому шагу |
+| 7 | Identity Provider и IAM | SSO-подключение партнёра, роли и scopes опубликованы |
+| 8 | Проверка после подключения | синтетическая поездка и все отрицательные тесты из [изоляции](isolation.md) |
+| 9 | Tenant Registry | `PartnerReady`, запись в общий каталог `tenantId → cellId, tier, status, partnerGroupId`, выдача доступов |
 
-Состояние onboarding хранится в Tenant Registry. Каждый шаг идемпотентен по `onboardingId`. Ошибка публикует `PartnerOnboardingFailed` и откатывает только созданные ресурсы. Человек подтверждает legal documents, технические шаги выполняются автоматически.
+Ошибка любого шага публикует `PartnerOnboardingFailed` и откатывает только созданные
+ресурсы в обратном порядке. Технические шаги выполняются автоматически, человек
+подтверждает договор и юридические документы.
+
+## API-клиент
+
+Банк или e-commerce без собственного сервиса и клиентов регистрируется в реестре
+API-клиентов: client credentials, scopes публичного API, квоты и ключ подписи вебхуков.
+Его запросы работают в контуре самой GoFuture, поэтому отдельная БД, топики, роли и
+витрины не создаются. Если организация позже запускает свой сервис, она проходит
+подключение партнёра с шага 2.

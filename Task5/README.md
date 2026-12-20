@@ -1,13 +1,31 @@
 # Task5. Мультитенантная платформа
 
-## Результат
+## Что требует задание → где
+
+- Диаграмма C2 (C3 при необходимости) с IAM, мониторингом и потоками данных подключения партнёра → [C2: IAM, подключение партнёра и мониторинг](tenant-platform-c2.png), [C3: путь tenant context к каждому ресурсу](c3-tenant-access.png)
+- Таблица ролей и уровней доступа к данным → [матрица ролей](access-matrix.md)
+
+## Углубление
 
 - [ADR модели изоляции](ADR-005-tenant-isolation.md)
-- [C2/C3 IAM и onboarding](tenant-platform-c2.puml)
-- [Поток onboarding](onboarding.md)
-- [Матрица ролей](access-matrix.md)
+- [Изоляция по ресурсам и отрицательные тесты](isolation.md)
+- [Подключение партнёра](onboarding.md)
 - [Мониторинг tenants](tenant-monitoring.md)
 
-Партнёр получает tenant в выбранной региональной ячейке. IAM выдаёт tenant-scoped claims, Kafka ACL и RLS ограничивают данные. Для регулируемых партнёров используется dedicated cell tier.
+Партнёр — организация со своими данными, пользователями с ролями, настройками,
+договором и расчётами. Таксопарк подходит всегда; банк или e-commerce — только при
+собственном сервисе и клиентах, иначе это API-клиент без своего tenant-контура.
+Партнёр получает отдельную БД в своей ячейке, крупный или регулируемый — выделенную
+ячейку. Изоляция проверяется и вне БД: API, сообщения, кеш, поиск, файлы, фоновые
+задачи, метрики, аналитика и replay DLQ.
 
-![IAM и onboarding](tenant-platform-c2.png)
+API Gateway на схемах — тот же шлюз, что на [C2 Task1](../Task1/c2-to-be.png), с
+политиками tenant; пользователи партнёра входят в него через портал партнёров.
+
+![IAM и подключение партнёра](tenant-platform-c2.png)
+
+[SVG](tenant-platform-c2.svg) · [PlantUML](tenant-platform-c2.puml)
+
+![Путь tenant context](c3-tenant-access.png)
+
+[SVG](c3-tenant-access.svg) · [PlantUML](c3-tenant-access.puml)

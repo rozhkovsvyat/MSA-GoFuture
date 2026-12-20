@@ -1,39 +1,85 @@
 @startuml
-left to right direction
-skinparam shadowing false
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
 skinparam defaultFontName Arial
-skinparam rectangleBorderColor #D93025
-actor "Partner admin" as admin
-actor "Partner API client" as apiClient
-rectangle "Partner Portal / API Gateway\nOIDC + tenant context" as gateway #FFF0F0
-rectangle "Identity Provider\nSSO + MFA" as idp #FFF0F0
-rectangle "IAM / Policy Service\nroles, scopes, region" as iam #FFF0F0
-rectangle "Tenant Registry\nregion, tier, quotas" as registry #FFF0F0
-rectangle "Onboarding Provisioner\nschema, ACL, key, smoke test" as provisioner #FFF0F0
-rectangle "Domain services\nBooking / Driver / Pricing / Payments" as domains #EAF7EA
-queue "Regional Kafka\ntenant ACL" as kafka #FFF0F0
-database "Tenant data\nRLS or isolated schema/cell" as data #FFF0F0
-rectangle "Observability\nPrometheus, Loki, Alertmanager" as obs #FFF0F0
-admin --> gateway : onboard/manage
-apiClient --> gateway : tenant API
-gateway --> idp : login/token
-idp --> iam : identity + roles
-gateway --> iam : authorize
-iam --> registry : resolve tenant policy
-registry --> provisioner : PartnerOnboardingRequested
-provisioner --> kafka : ACL + events
-provisioner --> data : schema/key/probe
-gateway --> domains : authorized request
-domains --> kafka : domain events
-kafka --> data : tenant-scoped consumers
-domains ..> obs : metrics/logs/traces
-kafka ..> obs : lag/DLQ
-provisioner ..> obs : onboarding outcome
-note bottom
-Tenant id comes from verified token and route policy.
-A client-supplied tenant id cannot widen scope.
-end note
-legend
-<#D93025> red = To-Be IAM/onboarding/monitoring component
-endlegend
+skinparam dpi 110
+skinparam nodesep 25
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа")
+AddBoundaryTag("cell", $bgColor="#FFFFFF", $fontColor="#000000", $borderColor="#444444", $legendText="граница системы: региональная ячейка GoFuture")
+title GoFuture — IAM, подключение партнёров и мониторинг tenants (C2)
+
+Person(partnerUser, "Пользователь партнёра", "Диспетчер, финансист или аналитик")
+Person(partnerAdmin, "Администратор партнёра", "Заявка, пользователи и роли")
+System_Ext(apiClient, "API-клиент", "Банк или e-commerce без своего сервиса и клиентов")
+
+Boundary(cell, "", $tags="cell") {
+  Boundary(observability, "Мониторинг и аудит") {
+    Container(proxy, "Панели партнёра", "Grafana, prom-label-proxy", "Только метрики своего tenantIdHash")
+    Container(prom, "Prometheus и Alertmanager", "Prometheus", "Метрики с tenantIdHash, алерты изоляции и квот")
+    ContainerDb(audit, "Неизменяемый аудит", "WORM", "Доступ к ПДн, break-glass, отказы политики")
+  }
+  Container(portal, "Портал партнёров", "Web", "Заявка на подключение, пользователи и роли, свои данные")
+  Boundary(access, "Доступ и IAM") {
+    Container(iam, "IAM и Policy Service", "HTTP API", "Роли, scopes, решения доступа, break-glass")
+    Container(gateway, "API Gateway", "Kubernetes ingress", "Тот же шлюз, что на C2 Task1: OIDC, tenant context из claim, квоты по tenant")
+    Container(idp, "Identity Provider", "OIDC/SSO, MFA", "Пользователи партнёров и федерация")
+  }
+  Boundary(app, "Общее приложение с библиотекой tenant context") {
+    Container(domains, "Доменные сервисы", "HTTP API, Kafka", "Booking, Driver, Payments и другие")
+    Container(workers, "Фоновые задачи", "планировщик", "Tenant записан в задаче сервером")
+    Container(partnerInt, "Partner Integration", "обработчик Kafka", "Копирует события партнёра в его поток")
+  }
+  Boundary(onboarding, "Подключение") {
+    Container(registry, "Tenant Registry", "HTTP API, Kafka", "Критерии партнёра, машина состояний подключения, договор, ячейка, tier")
+    Container(apiClients, "Реестр API-клиентов", "HTTP API", "Client credentials и scopes без tenant-контура")
+    Container(provisioner, "Provisioner", "обработчик Kafka, Terraform", "БД, топики и ACL, Redis ACL, индекс, префикс хранилища, ключи")
+  }
+  Boundary(data, "Ресурсы с границей tenant") {
+    ContainerDb(analytics, "Витрины", "ClickHouse, DataLens", "Row policy по tenant")
+    ContainerDb(tenantDb, "БД партнёров", "PostgreSQL, database на tenant", "Данные только одного партнёра")
+    ContainerDb(stores, "Кеш, поиск и файлы", "Redis ACL, индекс Elasticsearch, префикс и ключ KMS", "Отдельные ключ, индекс и префикс на tenant")
+    ContainerQueue(kafka, "Kafka ячейки", "внутренние топики и partner-<tenantId>", "Запись — владельцу, чтение потока — партнёру по префиксу")
+  }
+}
+System_Ext(partnerIdp, "IdP партнёра", "Федерация SAML/OIDC")
+System_Ext(dedicated, "Выделенная ячейка", "Шаблон ячейки для крупного или регулируемого партнёра: свои кластеры, ключи и SLO")
+System_Ext(partnerSystem, "Система партнёра", "Читает свой поток событий")
+
+Rel(partnerUser, proxy, "Свои панели", "HTTPS, SSO")
+Rel(partnerUser, portal, "Работа со своими данными", "HTTPS")
+Rel(partnerAdmin, portal, "Заявка и управление", "HTTPS")
+Rel(portal, gateway, "Вызовы API", "HTTPS")
+Rel(apiClient, gateway, "Публичный API", "HTTPS, client credentials")
+Rel_R(gateway, idp, "Проверка токена", "OIDC")
+Rel_R(idp, partnerIdp, "Федерация", "SAML/OIDC")
+Rel_L(gateway, iam, "Решение доступа")
+Rel_L(iam, audit, "Отказы и break-glass")
+Rel(iam, registry, "Статус и политика tenant")
+Rel(gateway, registry, "Заявка партнёра", "HTTPS")
+Rel(gateway, apiClients, "Проверка API-клиента")
+Rel(registry, provisioner, "TenantProvisionRequested,\nответ TenantProvisionCompleted", "Kafka")
+Rel(provisioner, data, "Создаёт ресурсы tenant")
+Rel_D(provisioner, dedicated, "Ячейка\nпо шаблону", "Terraform")
+Rel(gateway, domains, "Команда с tenant context", "HTTPS")
+Rel(domains, tenantDb, "Пул своего tenant", "SQL")
+Rel(domains, stores, "Ключ, индекс и префикс своего tenant")
+Rel(domains, kafka, "События с серверным tenantId", "Kafka")
+Rel(workers, tenantDb, "Подключение tenant из задачи", "SQL")
+BiRel(partnerInt, kafka, "Читает события,\nпишет partner-<tenantId>\n__v1__event", "Kafka")
+Rel_U(partnerSystem, kafka, "Только свой префикс", "Kafka, prefixed ACL")
+Rel_L(domains, prom, "Метрики с tenantIdHash")
+Rel(proxy, prom, "Запрос с обязательной меткой")
+Rel(partnerUser, analytics, "Свои витрины", "HTTPS, SSO")
+Lay_D(registry, domains)
+Lay_D(prom, analytics)
+Lay_R(partnerSystem, dedicated)
+Lay_R(partnerUser, partnerAdmin)
+Lay_R(partnerAdmin, apiClient)
+Lay_R(proxy, portal)
+SHOW_LEGEND()
 @enduml

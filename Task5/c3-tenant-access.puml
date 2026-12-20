@@ -1,0 +1,63 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+skinparam nodesep 25
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("component", $legendText="компонент")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("container", $type="контейнер", $legendText="граница контейнера")
+title GoFuture — путь tenant context от запроса к каждому ресурсу (C3)
+
+Person(user, "Пользователь партнёра или сервисный аккаунт")
+Person(oncall, "Дежурный сервиса-читателя", "ServiceOnCall: сообщения своей группы, роль ограничена ячейкой и tenant")
+
+Container_Boundary(gateway, "API Gateway, вход партнёров") {
+  Component(token, "Проверка OIDC-токена", "плагин шлюза", "Подпись, срок, MFA")
+  Component(policy, "Решение политики", "плагин шлюза", "Роль, scope, ячейка; расхождение заголовка и claim → 403")
+}
+Container_Boundary(service, "Доменный сервис") {
+  Component(handler, "Обработчик команды", "HTTP API", "Получает только tenant context")
+  Component(consumer, "Обработчик Kafka", "группа читателей Kafka", "Сверяет tenantId события с реестром ячейки")
+  Component(worker, "Фоновая задача", "планировщик", "Tenant из записи задачи, не из параметров")
+  Component(library, "Библиотека tenant context", "общая библиотека сервисов", "Выдаёт подключения и ключи только текущего tenant")
+}
+Container(replay, "Инструмент replay DLQ", "внутренний инструмент", "Не меняет конверт, не публикует чужой tenant")
+ContainerDb(db, "БД партнёра", "PostgreSQL, database на tenant", "Роль видит только свою database")
+ContainerDb(cache, "Кеш", "Redis ACL", "Ключи <tenantId>:*")
+ContainerDb(search, "Поиск", "Elasticsearch", "Индекс trips-<tenantId>")
+ContainerDb(files, "Файлы", "объектное хранилище, KMS", "Префикс tenants/<tenantId>/")
+ContainerQueue(kafka, "Kafka ячейки", "ACL", "Запись — владельцу; DLQ с причиной tenant_mismatch")
+Container(metrics, "Метрики", "Prometheus", "Метка tenantIdHash")
+ContainerDb(audit, "Неизменяемый аудит", "WORM", "Отказы, break-glass, replay")
+
+Rel(user, token, "Bearer-токен", "HTTPS")
+Rel(token, policy, "Проверенные claims")
+Rel(policy, handler, "Разрешённая команда и tenant context", "HTTPS, mTLS")
+Rel(policy, audit, "Отказы и break-glass")
+Rel(handler, library, "Ресурсы текущего tenant")
+Rel(consumer, library, "Ресурсы tenant события")
+Rel(worker, library, "Ресурсы tenant задачи")
+Rel(kafka, consumer, "Внутренние события", "Kafka")
+Rel(consumer, kafka, "tenant_mismatch → DLQ", "Kafka")
+Rel(oncall, replay, "Replay по тикету", "HTTPS, MFA")
+Rel(replay, kafka, "Исходное сообщение своего tenant", "Kafka")
+Rel(replay, audit, "Кто и что повторил")
+Rel(library, db, "Пул своего tenant", "SQL")
+Rel(library, cache, "Пользователь Redis своего tenant")
+Rel(library, search, "Ключ API своего индекса")
+Rel(library, files, "Presigned URL своего префикса")
+Rel(library, kafka, "Событие с серверным tenantId", "Kafka")
+Rel(library, metrics, "tenantIdHash в метках")
+
+note bottom of library
+Tenant из тела запроса, URL, заголовка клиента или параметров задачи не выбирает ресурс.
+Смена tenant, чужая ячейка, просроченный токен и отсутствие тикета отклоняются
+до открытия соединения с ресурсом. Отрицательные тесты каждого ресурса — в isolation.md.
+end note
+SHOW_LEGEND()
+@enduml
