@@ -1,0 +1,69 @@
+@startuml
+title Поездка: отмены, плата за позднюю отмену, замена водителя и истёкшая котировка
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+actor "Пассажир" as passenger
+participant "Booking" as booking
+queue "Kafka ячейки" as kafka
+participant "Driver" as driver
+participant "Payments" as payments
+participant "Шлюз платёжной\nсистемы" as gateway
+participant "Payouts" as payouts
+participant "Notification" as notification
+
+alt Котировка истекла до заказа
+  passenger -> booking : Создать заказ с quoteToken
+  booking -> passenger : 409 quote_expired
+  note right of booking : События не создаются,\nклиент берёт новую котировку
+else Пассажир отменил до TripStarted
+  passenger -> booking : Отменить заказ (HTTPS)
+  booking -> booking : Плата, если после назначения прошло\nбольше окна города (3 мин), водитель\nне опоздал на 5 мин (по прибытию или\nк моменту отмены) и не стоит
+  booking ->> kafka : BookingCancelled(passenger,\ncancellationFeeMinor, driverRef)
+  kafka ->> driver : освободить водителя или прекратить поиск
+  kafka ->> payments : BookingCancelled
+  alt hold подтверждён, платы нет
+    payments ->> kafka : ProviderOperationRequested(release)
+    kafka ->> gateway : release
+    gateway ->> kafka : ProviderOperationCompleted(release)
+    kafka ->> payments : результат release
+    payments ->> kafka : PaymentReleased
+  else hold подтверждён, плата больше нуля
+    payments ->> kafka : ProviderOperationRequested(capture на сумму платы)
+    kafka ->> gateway : capture, ключ <paymentId>:capture
+    gateway ->> kafka : ProviderOperationCompleted(capture)
+    kafka ->> payments : результат capture
+    payments ->> kafka : PaymentCaptured(cancellation_fee)
+    note right of gateway : Остаток заморозки\nпровайдер освобождает сам
+  else hold ещё AUTHORIZING, UNKNOWN или в разборе
+    payments -> payments : Запомнить отмену и плату;\nrelease или capture платы\nпосле подтверждённого hold
+  end
+  kafka ->> payouts : BookingCancelled с платой:\nначислить плату водителю, ключ tripId
+else Водитель отказался после назначения
+  driver ->> kafka : DriverAssignmentCancelled(driver_cancelled)
+  kafka ->> booking : водитель отказался
+  booking -> booking : Заказ остаётся CONFIRMED\nдо reassignDeadline, цена не меняется
+  alt Замена найдена
+    driver ->> kafka : DriverAssigned (новый водитель)
+    kafka ->> booking : новый водитель
+  else Замены нет до reassignDeadline
+    driver ->> kafka : DriverNotFound
+    kafka ->> booking : DriverNotFound
+    booking ->> kafka : BookingCancelled(driver_cancelled)
+    kafka ->> payments : BookingCancelled
+    payments ->> kafka : ProviderOperationRequested(release)
+    kafka ->> gateway : release
+    gateway ->> kafka : ProviderOperationCompleted(release)
+    kafka ->> payments : результат release
+    payments ->> kafka : PaymentReleased
+  end
+else Водитель не найден при первом поиске
+  driver ->> kafka : DriverNotFound
+  kafka ->> booking : DriverNotFound
+  booking ->> kafka : BookingCancelled(driver_not_found)
+  kafka ->> payments : BookingCancelled → release
+end
+kafka ->> notification : BookingCancelled, PaymentReleased
+notification ->> kafka : PushRequested
+@enduml

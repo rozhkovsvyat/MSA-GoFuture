@@ -1,0 +1,58 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("component", $legendText="компонент")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("container", $type="контейнер", $legendText="граница контейнера")
+title Payments — компоненты локальной машины состояний (C3)
+
+Container_Boundary(payments, "Payments Service") {
+  Component(consumer, "Обработчик Kafka", "", "Читает события Booking, команды возврата и оплаты долга, результаты шлюза")
+  Component(inbox, "Inbox", "PostgreSQL", "eventId и пара (cellEpoch, aggregateVersion) в одной транзакции")
+  Component(state, "Машина состояний", "", "AUTHORIZING, AUTHORIZED, CAPTURE_PENDING, CAPTURED, RELEASE_PENDING, RELEASED, FAILED, UNKNOWN, REVIEW; итоги разбора DEBT и WRITTEN_OFF по порогу суммы; DEBT → CAPTURED через debt_capture по попытке пассажира; возврат — отдельная запись по refundId: PENDING, UNKNOWN, REVIEW, REFUNDED, FAILED")
+  Component(ledger, "Платёжный ledger", "PostgreSQL", "Один денежный эффект на idempotencyKey")
+  Component(review, "Очередь разбора", "PostgreSQL", "Случаи для дежурного; причины разбора — в payments.md, раздел «Разбор и сверка»")
+  Component(outbox, "Outbox", "PostgreSQL", "Публикует после локального commit")
+}
+Person(ops, "Дежурный команды Payments", "Закрывает разбор по runbook")
+ContainerQueue(kafka, "Kafka ячейки", "Kafka", "Команды и результаты шлюза, события Payment")
+Container(gateway, "Шлюз платёжной системы", "обработчик Kafka", "Журнал операций, executeBefore и status по ключу; ответ провайдера, внесённый дежурным")
+Container(support, "Support Service", "", "Заявки пассажиров; автовозврат только двойного списания")
+Container(booking, "Booking Service", "", "Запрос пассажира на оплату долга картой на выбор")
+System_Ext(provider, "Платёжный провайдер", "Внешний API")
+
+Rel(support, kafka, "RefundRequested\nв payment-refund__v1__command", "Kafka")
+Rel(booking, kafka, "DebtPaymentRequested\nв payment-debt__v1__command", "Kafka")
+Rel(kafka, consumer, "события, команды возврата\nи результаты", "Kafka")
+Rel(consumer, inbox, "проверяет повтор\nи версию")
+Rel(inbox, state, "новая версия")
+Rel(state, ledger, "та же транзакция")
+Rel(state, outbox, "та же транзакция")
+Rel(state, review, "открывает случай разбора")
+Rel(ops, review, "решение\nпо разбору", "HTTPS")
+Rel(ops, gateway, "вносит ответ провайдера\nсо второй подписью,\nесли status молчит", "HTTPS")
+Rel(review, outbox, "PaymentReviewResolved: CAPTURED, RELEASED, DEBT, WRITTEN_OFF,\nheld, hold_failed; у возврата — refunded или refund_failed")
+Rel(outbox, kafka, "команды   \nи события   ", "Kafka")
+Rel(kafka, gateway, "hold, capture, release,\nrefund, debt_capture", "Kafka")
+Rel(gateway, provider, "единственный внешний вызов", "REST/API")
+
+note as n1
+<b>Заморозка и списание</b>
+Отмена и завершение до подтверждённого hold ждут его.
+Поздняя отмена — частичный capture платы.
+UNKNOWN — не исход; NotExecuted — только после NOT_FOUND.
+end note
+note as n2
+<b>Долг и возврат</b>
+Долг гасит пассажир: debt_capture по ключу попытки.
+Сумма долга — несостоявшееся списание.
+Двойное списание находит сверка, возврат — Support Service.
+end note
+SHOW_LEGEND()
+@enduml

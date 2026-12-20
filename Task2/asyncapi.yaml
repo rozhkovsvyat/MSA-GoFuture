@@ -1,0 +1,3630 @@
+asyncapi: 3.1.0
+info:
+  title: GoFuture regional Kafka contracts
+  version: 2.2.0
+  description: 'Нормативный контракт всех событий, команд и результатов из Task2/event-catalog.md. Каждая ячейка
+    имеет свой кластер с одинаковыми топиками. Внешние банки, карты и push вызываются только integration-сервисами.
+    Подсказки адресов читаются через Maps Query API и не являются Kafka-запросом UI.
+
+
+    Эволюция схем: Schema Registry в режиме FULL_TRANSITIVE, минорная версия — schemaVersion в конверте, несовместимое
+    изменение — новый топик v2 с двойной публикацией из outbox и поочерёдным переходом групп. Несовместимое изменение
+    v1 останавливают проверка отпечатка выпущенного контракта Task2/contracts/v1-fingerprint.json в сборке и Schema
+    Registry при регистрации схемы.'
+defaultContentType: application/json
+servers:
+  ru:
+    host: kafka.ru.gofuture.internal:9093
+    protocol: kafka-secure
+    description: Кластер ячейки RU-1; учётные данные короткоживущие и привязаны к cellEpoch
+    security:
+    - $ref: '#/components/securitySchemes/cellToken'
+  id:
+    host: kafka.id.gofuture.internal:9093
+    protocol: kafka-secure
+    description: Кластер ячейки SEA-ID-1; учётные данные короткоживущие и привязаны к cellEpoch
+    security:
+    - $ref: '#/components/securitySchemes/cellToken'
+  sg:
+    host: kafka.sg.gofuture.internal:9093
+    protocol: kafka-secure
+    description: Кластер ячейки SEA-SG-1; учётные данные короткоживущие и привязаны к cellEpoch
+    security:
+    - $ref: '#/components/securitySchemes/cellToken'
+  br:
+    host: kafka.br.gofuture.internal:9093
+    protocol: kafka-secure
+    description: Кластер ячейки LATAM-BR-1; учётные данные короткоживущие и привязаны к cellEpoch
+    security:
+    - $ref: '#/components/securitySchemes/cellToken'
+channels:
+  bookingEvents:
+    address: booking__v1__event
+    description: События поездки, пишет Booking через outbox
+    messages:
+      bookingCreated:
+        $ref: '#/components/messages/BookingCreated'
+      bookingConfirmed:
+        $ref: '#/components/messages/BookingConfirmed'
+      bookingCancelled:
+        $ref: '#/components/messages/BookingCancelled'
+      tripStarted:
+        $ref: '#/components/messages/TripStarted'
+      tripCompleted:
+        $ref: '#/components/messages/TripCompleted'
+    bindings:
+      kafka:
+        partitions: 32
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  fraudEvents:
+    address: fraud__v1__event
+    description: Решения проверки риска, пишет Fraud
+    messages:
+      fraudCheckPassed:
+        $ref: '#/components/messages/FraudCheckPassed'
+      fraudCheckFailed:
+        $ref: '#/components/messages/FraudCheckFailed'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  driverEvents:
+    address: driver__v1__event
+    description: Назначение водителя, пишет Driver
+    messages:
+      driverAssigned:
+        $ref: '#/components/messages/DriverAssigned'
+      driverApproachChanged:
+        $ref: '#/components/messages/DriverApproachChanged'
+      driverAssignmentCancelled:
+        $ref: '#/components/messages/DriverAssignmentCancelled'
+      driverNotFound:
+        $ref: '#/components/messages/DriverNotFound'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  driverLocationEvents:
+    address: driver-location__v1__event
+    description: Геопозиция водителей, хранение 24 часа
+    messages:
+      driverLocationUpdated:
+        $ref: '#/components/messages/DriverLocationUpdated'
+    bindings:
+      kafka:
+        partitions: 64
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 86400000
+        bindingVersion: 0.5.0
+  pricingEvents:
+    address: pricing__v1__event
+    description: Котировки и надбавки, пишет Pricing
+    messages:
+      fareQuoted:
+        $ref: '#/components/messages/FareQuoted'
+      surgeChanged:
+        $ref: '#/components/messages/SurgeChanged'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  demandSupplyEvents:
+    address: demand-supply__v1__event
+    description: Спрос и свободные водители по зоне, пишет задача Flink
+    messages:
+      zoneDemandSupplyUpdated:
+        $ref: '#/components/messages/ZoneDemandSupplyUpdated'
+    bindings:
+      kafka:
+        partitions: 8
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  geographySnapshots:
+    address: geography__v1__snapshot
+    description: Снимки зон обслуживания, compaction
+    messages:
+      zoneSnapshot:
+        $ref: '#/components/messages/ZoneSnapshot'
+    bindings:
+      kafka:
+        partitions: 8
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - compact
+        bindingVersion: 0.5.0
+  tariffSnapshots:
+    address: tariff__v1__snapshot
+    description: Снимки тарифов, копия общего слоя через MirrorMaker 2
+    messages:
+      tariffSnapshot:
+        $ref: '#/components/messages/TariffSnapshot'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - compact
+        bindingVersion: 0.5.0
+  paymentEvents:
+    address: payment__v1__event
+    description: Денежное состояние поездки, пишет Payments
+    messages:
+      paymentHeld:
+        $ref: '#/components/messages/PaymentHeld'
+      paymentHoldFailed:
+        $ref: '#/components/messages/PaymentHoldFailed'
+      paymentReleased:
+        $ref: '#/components/messages/PaymentReleased'
+      paymentCaptured:
+        $ref: '#/components/messages/PaymentCaptured'
+      paymentCaptureFailed:
+        $ref: '#/components/messages/PaymentCaptureFailed'
+      paymentRefunded:
+        $ref: '#/components/messages/PaymentRefunded'
+      paymentRefundFailed:
+        $ref: '#/components/messages/PaymentRefundFailed'
+      paymentReviewRequired:
+        $ref: '#/components/messages/PaymentReviewRequired'
+      paymentReviewResolved:
+        $ref: '#/components/messages/PaymentReviewResolved'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  refundCommands:
+    address: payment-refund__v1__command
+    description: 'Команда возврата денег пассажиру. Писать могут только Support Service (решение оператора по
+      заявке) и его правила автоматического возврата; читает только Payments'
+    messages:
+      refundRequested:
+        $ref: '#/components/messages/RefundRequested'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  debtCommands:
+    address: payment-debt__v1__command
+    description: 'Команда оплатить долг пассажира картой, которую он выбрал в приложении. Пишет только Booking,
+      читает только Payments. Отдельный топик, а не поток событий поездки: ссылку на карту не получают
+      аналитика, партнёры и другие читатели событий заказа'
+    messages:
+      debtPaymentRequested:
+        $ref: '#/components/messages/DebtPaymentRequested'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  payoutEvents:
+    address: payout__v1__event
+    description: Выплаты водителям, пишет Payouts
+    messages:
+      payoutSent:
+        $ref: '#/components/messages/PayoutSent'
+      payoutFailed:
+        $ref: '#/components/messages/PayoutFailed'
+    bindings:
+      kafka:
+        partitions: 8
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  paymentProviderCommands:
+    address: '{system}__v1__command'
+    description: Команды шлюзу пассажирской платёжной системы
+    messages:
+      providerOperationRequested:
+        $ref: '#/components/messages/ProviderOperationRequested'
+    bindings:
+      kafka:
+        partitions: 32
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+    parameters:
+      system:
+        description: Имя пассажирской платёжной системы ячейки
+        examples:
+        - yandex-pay
+  paymentProviderResults:
+    address: '{system}__v1__operation-result'
+    description: Результаты шлюза пассажирской платёжной системы
+    messages:
+      providerOperationCompleted:
+        $ref: '#/components/messages/ProviderOperationCompleted'
+      providerOperationDeclined:
+        $ref: '#/components/messages/ProviderOperationDeclined'
+      providerOperationNotExecuted:
+        $ref: '#/components/messages/ProviderOperationNotExecuted'
+      providerOperationUnknown:
+        $ref: '#/components/messages/ProviderOperationUnknown'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+    parameters:
+      system:
+        description: Имя пассажирской платёжной системы ячейки
+        examples:
+        - yandex-pay
+  payoutProviderCommands:
+    address: '{bank}__v1__command'
+    description: Команды шлюзу банка выплат
+    messages:
+      providerOperationRequested:
+        $ref: '#/components/messages/ProviderOperationRequested'
+    bindings:
+      kafka:
+        partitions: 8
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+    parameters:
+      bank:
+        description: Имя банка выплат ячейки
+        examples:
+        - payout-bank
+  payoutProviderResults:
+    address: '{bank}__v1__operation-result'
+    description: Результаты шлюза банка выплат
+    messages:
+      providerOperationCompleted:
+        $ref: '#/components/messages/ProviderOperationCompleted'
+      providerOperationDeclined:
+        $ref: '#/components/messages/ProviderOperationDeclined'
+      providerOperationNotExecuted:
+        $ref: '#/components/messages/ProviderOperationNotExecuted'
+      providerOperationUnknown:
+        $ref: '#/components/messages/ProviderOperationUnknown'
+    bindings:
+      kafka:
+        partitions: 8
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+    parameters:
+      bank:
+        description: Имя банка выплат ячейки
+        examples:
+        - payout-bank
+  mapsCommands:
+    address: maps__v1__command
+    description: 'Команды Maps Integration: маршрут, геокодирование, пополнение проекции'
+    messages:
+      mapSearchRequested:
+        $ref: '#/components/messages/MapSearchRequested'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  mapsResults:
+    address: maps__v1__operation-result
+    description: Результаты Maps Integration
+    messages:
+      mapSearchCompleted:
+        $ref: '#/components/messages/MapSearchCompleted'
+      mapSearchFailed:
+        $ref: '#/components/messages/MapSearchFailed'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  notificationCommands:
+    address: notification__v1__command
+    description: Команды push, пишет Notification
+    messages:
+      pushRequested:
+        $ref: '#/components/messages/PushRequested'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  notificationResults:
+    address: notification__v1__operation-result
+    description: Результаты push, пишет Notification Integration
+    messages:
+      pushDelivered:
+        $ref: '#/components/messages/PushDelivered'
+      pushFailed:
+        $ref: '#/components/messages/PushFailed'
+    bindings:
+      kafka:
+        partitions: 16
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  analyticsAggregates:
+    address: analytics-aggregate__v1__event
+    description: Сводные показатели города без персональных данных
+    messages:
+      cityAggregateUpdated:
+        $ref: '#/components/messages/CityAggregateUpdated'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  partnerEvents:
+    address: partner__v1__event
+    description: Подключение партнёров, пишет Tenant Registry
+    messages:
+      partnerOnboardingRequested:
+        $ref: '#/components/messages/PartnerOnboardingRequested'
+      partnerReady:
+        $ref: '#/components/messages/PartnerReady'
+      partnerOnboardingFailed:
+        $ref: '#/components/messages/PartnerOnboardingFailed'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  partnerProvisioningCommands:
+    address: partner-provisioning__v1__command
+    description: Команды создания ресурсов партнёра
+    messages:
+      tenantProvisionRequested:
+        $ref: '#/components/messages/TenantProvisionRequested'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  partnerProvisioningResults:
+    address: partner-provisioning__v1__operation-result
+    description: Результаты создания ресурсов партнёра
+    messages:
+      tenantProvisionCompleted:
+        $ref: '#/components/messages/TenantProvisionCompleted'
+      tenantProvisionFailed:
+        $ref: '#/components/messages/TenantProvisionFailed'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  partnerStream:
+    address: partner-{tenantId}__v1__event
+    description: Поток событий одного партнёра; prefixed ACL только для его сервисного аккаунта
+    messages:
+      partnerStreamEvent:
+        $ref: '#/components/messages/PartnerStreamEvent'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+    parameters:
+      tenantId:
+        description: Идентификатор партнёра из Tenant Registry
+  qualityEvent:
+    address: quality__v1__event
+    description: Сообщения, не прошедшие проверку качества данных
+    messages:
+      qualityRejected:
+        $ref: '#/components/messages/QualityRejected'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 2592000000
+        bindingVersion: 0.5.0
+  deadLetters:
+    address: '{topic}__dlq'
+    description: Недоставленные сообщения топика; replay только инструментом с ролью ячейки и tenant
+    messages:
+      deadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        partitions: 4
+        replicas: 3
+        topicConfiguration:
+          cleanup.policy:
+          - delete
+          retention.ms: 2592000000
+        bindingVersion: 0.5.0
+    parameters:
+      topic:
+        description: Исходный топик, который читает сервис
+operations:
+  bookingEventsSend:
+    action: send
+    summary: Публикует Booking
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+  bookingEventsReceive_fraud_booking_event:
+    action: receive
+    summary: Читает группа fraud__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: fraud__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_payout_booking_event:
+    action: receive
+    summary: Читает группа payout__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payout__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_payment_booking_event:
+    action: receive
+    summary: Читает группа payment__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payment__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_driver_booking_event:
+    action: receive
+    summary: Читает группа driver__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: driver__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_notification_booking_event:
+    action: receive
+    summary: Читает группа notification__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_analytics_booking_event:
+    action: receive
+    summary: Читает группа analytics__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__booking__event
+        bindingVersion: 0.5.0
+  bookingEventsReceive_partner_integration_booking_event:
+    action: receive
+    summary: Читает группа partner-integration__booking__event
+    channel:
+      $ref: '#/channels/bookingEvents'
+    messages:
+    - $ref: '#/channels/bookingEvents/messages/bookingCreated'
+    - $ref: '#/channels/bookingEvents/messages/bookingConfirmed'
+    - $ref: '#/channels/bookingEvents/messages/bookingCancelled'
+    - $ref: '#/channels/bookingEvents/messages/tripStarted'
+    - $ref: '#/channels/bookingEvents/messages/tripCompleted'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-integration__booking__event
+        bindingVersion: 0.5.0
+  fraudEventsSend:
+    action: send
+    summary: Публикует Fraud
+    channel:
+      $ref: '#/channels/fraudEvents'
+    messages:
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckPassed'
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckFailed'
+  fraudEventsReceive_booking_fraud_event:
+    action: receive
+    summary: Читает группа booking__fraud__event
+    channel:
+      $ref: '#/channels/fraudEvents'
+    messages:
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckPassed'
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__fraud__event
+        bindingVersion: 0.5.0
+  fraudEventsReceive_analytics_fraud_event:
+    action: receive
+    summary: Читает группа analytics__fraud__event
+    channel:
+      $ref: '#/channels/fraudEvents'
+    messages:
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckPassed'
+    - $ref: '#/channels/fraudEvents/messages/fraudCheckFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__fraud__event
+        bindingVersion: 0.5.0
+  driverEventsSend:
+    action: send
+    summary: Публикует Driver
+    channel:
+      $ref: '#/channels/driverEvents'
+    messages:
+    - $ref: '#/channels/driverEvents/messages/driverAssigned'
+    - $ref: '#/channels/driverEvents/messages/driverApproachChanged'
+    - $ref: '#/channels/driverEvents/messages/driverAssignmentCancelled'
+    - $ref: '#/channels/driverEvents/messages/driverNotFound'
+  driverEventsReceive_booking_driver_event:
+    action: receive
+    summary: Читает группа booking__driver__event
+    channel:
+      $ref: '#/channels/driverEvents'
+    messages:
+    - $ref: '#/channels/driverEvents/messages/driverAssigned'
+    - $ref: '#/channels/driverEvents/messages/driverApproachChanged'
+    - $ref: '#/channels/driverEvents/messages/driverAssignmentCancelled'
+    - $ref: '#/channels/driverEvents/messages/driverNotFound'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__driver__event
+        bindingVersion: 0.5.0
+  driverEventsReceive_notification_driver_event:
+    action: receive
+    summary: Читает группа notification__driver__event
+    channel:
+      $ref: '#/channels/driverEvents'
+    messages:
+    - $ref: '#/channels/driverEvents/messages/driverAssigned'
+    - $ref: '#/channels/driverEvents/messages/driverApproachChanged'
+    - $ref: '#/channels/driverEvents/messages/driverAssignmentCancelled'
+    - $ref: '#/channels/driverEvents/messages/driverNotFound'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification__driver__event
+        bindingVersion: 0.5.0
+  driverEventsReceive_analytics_driver_event:
+    action: receive
+    summary: Читает группа analytics__driver__event
+    channel:
+      $ref: '#/channels/driverEvents'
+    messages:
+    - $ref: '#/channels/driverEvents/messages/driverAssigned'
+    - $ref: '#/channels/driverEvents/messages/driverApproachChanged'
+    - $ref: '#/channels/driverEvents/messages/driverAssignmentCancelled'
+    - $ref: '#/channels/driverEvents/messages/driverNotFound'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__driver__event
+        bindingVersion: 0.5.0
+  driverEventsReceive_partner_integration_driver_event:
+    action: receive
+    summary: Читает группа partner-integration__driver__event
+    channel:
+      $ref: '#/channels/driverEvents'
+    messages:
+    - $ref: '#/channels/driverEvents/messages/driverAssigned'
+    - $ref: '#/channels/driverEvents/messages/driverApproachChanged'
+    - $ref: '#/channels/driverEvents/messages/driverAssignmentCancelled'
+    - $ref: '#/channels/driverEvents/messages/driverNotFound'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-integration__driver__event
+        bindingVersion: 0.5.0
+  driverLocationEventsSend:
+    action: send
+    summary: Публикует Driver
+    channel:
+      $ref: '#/channels/driverLocationEvents'
+    messages:
+    - $ref: '#/channels/driverLocationEvents/messages/driverLocationUpdated'
+  driverLocationEventsReceive_analytics_driver_location_event:
+    action: receive
+    summary: Читает группа analytics__driver-location__event
+    channel:
+      $ref: '#/channels/driverLocationEvents'
+    messages:
+    - $ref: '#/channels/driverLocationEvents/messages/driverLocationUpdated'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__driver-location__event
+        bindingVersion: 0.5.0
+  pricingEventsSend:
+    action: send
+    summary: Публикует Pricing
+    channel:
+      $ref: '#/channels/pricingEvents'
+    messages:
+    - $ref: '#/channels/pricingEvents/messages/fareQuoted'
+    - $ref: '#/channels/pricingEvents/messages/surgeChanged'
+  pricingEventsReceive_driver_pricing_event:
+    action: receive
+    summary: Читает группа driver__pricing__event
+    channel:
+      $ref: '#/channels/pricingEvents'
+    messages:
+    - $ref: '#/channels/pricingEvents/messages/fareQuoted'
+    - $ref: '#/channels/pricingEvents/messages/surgeChanged'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: driver__pricing__event
+        bindingVersion: 0.5.0
+  pricingEventsReceive_analytics_pricing_event:
+    action: receive
+    summary: Читает группа analytics__pricing__event
+    channel:
+      $ref: '#/channels/pricingEvents'
+    messages:
+    - $ref: '#/channels/pricingEvents/messages/fareQuoted'
+    - $ref: '#/channels/pricingEvents/messages/surgeChanged'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__pricing__event
+        bindingVersion: 0.5.0
+  demandSupplyEventsSend:
+    action: send
+    summary: Публикует задача Flink команды Analytics
+    channel:
+      $ref: '#/channels/demandSupplyEvents'
+    messages:
+    - $ref: '#/channels/demandSupplyEvents/messages/zoneDemandSupplyUpdated'
+  demandSupplyEventsReceive_pricing_demand_supply_event:
+    action: receive
+    summary: Читает группа pricing__demand-supply__event
+    channel:
+      $ref: '#/channels/demandSupplyEvents'
+    messages:
+    - $ref: '#/channels/demandSupplyEvents/messages/zoneDemandSupplyUpdated'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: pricing__demand-supply__event
+        bindingVersion: 0.5.0
+  demandSupplyEventsReceive_driver_demand_supply_event:
+    action: receive
+    summary: Читает группа driver__demand-supply__event
+    channel:
+      $ref: '#/channels/demandSupplyEvents'
+    messages:
+    - $ref: '#/channels/demandSupplyEvents/messages/zoneDemandSupplyUpdated'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: driver__demand-supply__event
+        bindingVersion: 0.5.0
+  geographySnapshotsSend:
+    action: send
+    summary: Публикует Geography
+    channel:
+      $ref: '#/channels/geographySnapshots'
+    messages:
+    - $ref: '#/channels/geographySnapshots/messages/zoneSnapshot'
+  geographySnapshotsReceive_booking_geography_snapshot:
+    action: receive
+    summary: Читает группа booking__geography__snapshot
+    channel:
+      $ref: '#/channels/geographySnapshots'
+    messages:
+    - $ref: '#/channels/geographySnapshots/messages/zoneSnapshot'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__geography__snapshot
+        bindingVersion: 0.5.0
+  geographySnapshotsReceive_pricing_geography_snapshot:
+    action: receive
+    summary: Читает группа pricing__geography__snapshot
+    channel:
+      $ref: '#/channels/geographySnapshots'
+    messages:
+    - $ref: '#/channels/geographySnapshots/messages/zoneSnapshot'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: pricing__geography__snapshot
+        bindingVersion: 0.5.0
+  geographySnapshotsReceive_driver_geography_snapshot:
+    action: receive
+    summary: Читает группа driver__geography__snapshot
+    channel:
+      $ref: '#/channels/geographySnapshots'
+    messages:
+    - $ref: '#/channels/geographySnapshots/messages/zoneSnapshot'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: driver__geography__snapshot
+        bindingVersion: 0.5.0
+  tariffSnapshotsSend:
+    action: send
+    summary: Публикует MirrorMaker 2 из общего слоя
+    channel:
+      $ref: '#/channels/tariffSnapshots'
+    messages:
+    - $ref: '#/channels/tariffSnapshots/messages/tariffSnapshot'
+  tariffSnapshotsReceive_pricing_tariff_snapshot:
+    action: receive
+    summary: Читает группа pricing__tariff__snapshot
+    channel:
+      $ref: '#/channels/tariffSnapshots'
+    messages:
+    - $ref: '#/channels/tariffSnapshots/messages/tariffSnapshot'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: pricing__tariff__snapshot
+        bindingVersion: 0.5.0
+  tariffSnapshotsReceive_booking_tariff_snapshot:
+    action: receive
+    summary: Читает группа booking__tariff__snapshot
+    channel:
+      $ref: '#/channels/tariffSnapshots'
+    messages:
+    - $ref: '#/channels/tariffSnapshots/messages/tariffSnapshot'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__tariff__snapshot
+        bindingVersion: 0.5.0
+  paymentEventsSend:
+    action: send
+    summary: Публикует Payments
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+  paymentEventsReceive_booking_payment_event:
+    action: receive
+    summary: Читает группа booking__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_notification_payment_event:
+    action: receive
+    summary: Читает группа notification__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_fraud_payment_event:
+    action: receive
+    summary: Читает группа fraud__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: fraud__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_analytics_payment_event:
+    action: receive
+    summary: Читает группа analytics__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_partner_integration_payment_event:
+    action: receive
+    summary: Читает группа partner-integration__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-integration__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_support_payment_event:
+    action: receive
+    summary: Читает группа support__payment__event
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentHeld'
+    - $ref: '#/channels/paymentEvents/messages/paymentHoldFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReleased'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptured'
+    - $ref: '#/channels/paymentEvents/messages/paymentCaptureFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    - $ref: '#/channels/paymentEvents/messages/paymentRefundFailed'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewRequired'
+    - $ref: '#/channels/paymentEvents/messages/paymentReviewResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: support__payment__event
+        bindingVersion: 0.5.0
+  paymentEventsReceive_payout_payment_event:
+    action: receive
+    summary: Читает группа payout__payment__event
+    description: Payouts берёт из потока платежей только PaymentRefunded с driverRef — удержание по вине водителя
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+    - $ref: '#/channels/paymentEvents/messages/paymentRefunded'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payout__payment__event
+        bindingVersion: 0.5.0
+  refundCommandsSend:
+    action: send
+    summary: Публикует Support Service
+    channel:
+      $ref: '#/channels/refundCommands'
+    messages:
+    - $ref: '#/channels/refundCommands/messages/refundRequested'
+  refundCommandsReceive_payment_payment_refund_command:
+    action: receive
+    summary: Читает группа payment__payment-refund__command
+    channel:
+      $ref: '#/channels/refundCommands'
+    messages:
+    - $ref: '#/channels/refundCommands/messages/refundRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payment__payment-refund__command
+        bindingVersion: 0.5.0
+  debtCommandsSend:
+    action: send
+    summary: Публикует Booking
+    channel:
+      $ref: '#/channels/debtCommands'
+    messages:
+    - $ref: '#/channels/debtCommands/messages/debtPaymentRequested'
+  debtCommandsReceive_payment_payment_debt_command:
+    action: receive
+    summary: Читает группа payment__payment-debt__command
+    channel:
+      $ref: '#/channels/debtCommands'
+    messages:
+    - $ref: '#/channels/debtCommands/messages/debtPaymentRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payment__payment-debt__command
+        bindingVersion: 0.5.0
+  payoutEventsSend:
+    action: send
+    summary: Публикует Payouts
+    channel:
+      $ref: '#/channels/payoutEvents'
+    messages:
+    - $ref: '#/channels/payoutEvents/messages/payoutSent'
+    - $ref: '#/channels/payoutEvents/messages/payoutFailed'
+  payoutEventsReceive_notification_payout_event:
+    action: receive
+    summary: Читает группа notification__payout__event
+    channel:
+      $ref: '#/channels/payoutEvents'
+    messages:
+    - $ref: '#/channels/payoutEvents/messages/payoutSent'
+    - $ref: '#/channels/payoutEvents/messages/payoutFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification__payout__event
+        bindingVersion: 0.5.0
+  payoutEventsReceive_analytics_payout_event:
+    action: receive
+    summary: Читает группа analytics__payout__event
+    channel:
+      $ref: '#/channels/payoutEvents'
+    messages:
+    - $ref: '#/channels/payoutEvents/messages/payoutSent'
+    - $ref: '#/channels/payoutEvents/messages/payoutFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: analytics__payout__event
+        bindingVersion: 0.5.0
+  payoutEventsReceive_partner_integration_payout_event:
+    action: receive
+    summary: Читает группа partner-integration__payout__event
+    channel:
+      $ref: '#/channels/payoutEvents'
+    messages:
+    - $ref: '#/channels/payoutEvents/messages/payoutSent'
+    - $ref: '#/channels/payoutEvents/messages/payoutFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-integration__payout__event
+        bindingVersion: 0.5.0
+  paymentProviderCommandsSend:
+    action: send
+    summary: Публикует Payments
+    channel:
+      $ref: '#/channels/paymentProviderCommands'
+    messages:
+    - $ref: '#/channels/paymentProviderCommands/messages/providerOperationRequested'
+  paymentProviderCommandsReceive_system_integration_system_command:
+    action: receive
+    summary: Читает группа {system}-integration__{system}__command
+    channel:
+      $ref: '#/channels/paymentProviderCommands'
+    messages:
+    - $ref: '#/channels/paymentProviderCommands/messages/providerOperationRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: '{system}-integration__{system}__command'
+        bindingVersion: 0.5.0
+  paymentProviderResultsSend:
+    action: send
+    summary: Публикует шлюз платёжной системы
+    channel:
+      $ref: '#/channels/paymentProviderResults'
+    messages:
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationCompleted'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationDeclined'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationNotExecuted'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationUnknown'
+  paymentProviderResultsReceive_payment_system_operation_result:
+    action: receive
+    summary: Читает группа payment__{system}__operation-result
+    channel:
+      $ref: '#/channels/paymentProviderResults'
+    messages:
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationCompleted'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationDeclined'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationNotExecuted'
+    - $ref: '#/channels/paymentProviderResults/messages/providerOperationUnknown'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payment__{system}__operation-result
+        bindingVersion: 0.5.0
+  payoutProviderCommandsSend:
+    action: send
+    summary: Публикует Payouts
+    channel:
+      $ref: '#/channels/payoutProviderCommands'
+    messages:
+    - $ref: '#/channels/payoutProviderCommands/messages/providerOperationRequested'
+  payoutProviderCommandsReceive_bank_integration_bank_command:
+    action: receive
+    summary: Читает группа {bank}-integration__{bank}__command
+    channel:
+      $ref: '#/channels/payoutProviderCommands'
+    messages:
+    - $ref: '#/channels/payoutProviderCommands/messages/providerOperationRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: '{bank}-integration__{bank}__command'
+        bindingVersion: 0.5.0
+  payoutProviderResultsSend:
+    action: send
+    summary: Публикует шлюз банка выплат
+    channel:
+      $ref: '#/channels/payoutProviderResults'
+    messages:
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationCompleted'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationDeclined'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationNotExecuted'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationUnknown'
+  payoutProviderResultsReceive_payout_bank_operation_result:
+    action: receive
+    summary: Читает группа payout__{bank}__operation-result
+    channel:
+      $ref: '#/channels/payoutProviderResults'
+    messages:
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationCompleted'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationDeclined'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationNotExecuted'
+    - $ref: '#/channels/payoutProviderResults/messages/providerOperationUnknown'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: payout__{bank}__operation-result
+        bindingVersion: 0.5.0
+  mapsCommandsSend:
+    action: send
+    summary: Публикует Pricing, Booking, Geography
+    channel:
+      $ref: '#/channels/mapsCommands'
+    messages:
+    - $ref: '#/channels/mapsCommands/messages/mapSearchRequested'
+  mapsCommandsReceive_maps_integration_maps_command:
+    action: receive
+    summary: Читает группа maps-integration__maps__command
+    channel:
+      $ref: '#/channels/mapsCommands'
+    messages:
+    - $ref: '#/channels/mapsCommands/messages/mapSearchRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: maps-integration__maps__command
+        bindingVersion: 0.5.0
+  mapsResultsSend:
+    action: send
+    summary: Публикует Maps Integration
+    channel:
+      $ref: '#/channels/mapsResults'
+    messages:
+    - $ref: '#/channels/mapsResults/messages/mapSearchCompleted'
+    - $ref: '#/channels/mapsResults/messages/mapSearchFailed'
+  mapsResultsReceive_maps_integration_maps_operation_result:
+    action: receive
+    summary: Читает группа maps-integration__maps__operation-result
+    channel:
+      $ref: '#/channels/mapsResults'
+    messages:
+    - $ref: '#/channels/mapsResults/messages/mapSearchCompleted'
+    - $ref: '#/channels/mapsResults/messages/mapSearchFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: maps-integration__maps__operation-result
+        bindingVersion: 0.5.0
+  mapsResultsReceive_pricing_maps_operation_result:
+    action: receive
+    summary: Читает группа pricing__maps__operation-result
+    channel:
+      $ref: '#/channels/mapsResults'
+    messages:
+    - $ref: '#/channels/mapsResults/messages/mapSearchCompleted'
+    - $ref: '#/channels/mapsResults/messages/mapSearchFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: pricing__maps__operation-result
+        bindingVersion: 0.5.0
+  mapsResultsReceive_booking_maps_operation_result:
+    action: receive
+    summary: Читает группа booking__maps__operation-result
+    channel:
+      $ref: '#/channels/mapsResults'
+    messages:
+    - $ref: '#/channels/mapsResults/messages/mapSearchCompleted'
+    - $ref: '#/channels/mapsResults/messages/mapSearchFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: booking__maps__operation-result
+        bindingVersion: 0.5.0
+  mapsResultsReceive_geography_maps_operation_result:
+    action: receive
+    summary: Читает группа geography__maps__operation-result
+    channel:
+      $ref: '#/channels/mapsResults'
+    messages:
+    - $ref: '#/channels/mapsResults/messages/mapSearchCompleted'
+    - $ref: '#/channels/mapsResults/messages/mapSearchFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: geography__maps__operation-result
+        bindingVersion: 0.5.0
+  notificationCommandsSend:
+    action: send
+    summary: Публикует Notification
+    channel:
+      $ref: '#/channels/notificationCommands'
+    messages:
+    - $ref: '#/channels/notificationCommands/messages/pushRequested'
+  notificationCommandsReceive_notification_integration_notification_command:
+    action: receive
+    summary: Читает группа notification-integration__notification__command
+    channel:
+      $ref: '#/channels/notificationCommands'
+    messages:
+    - $ref: '#/channels/notificationCommands/messages/pushRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification-integration__notification__command
+        bindingVersion: 0.5.0
+  notificationResultsSend:
+    action: send
+    summary: Публикует Notification Integration
+    channel:
+      $ref: '#/channels/notificationResults'
+    messages:
+    - $ref: '#/channels/notificationResults/messages/pushDelivered'
+    - $ref: '#/channels/notificationResults/messages/pushFailed'
+  notificationResultsReceive_notification_notification_operation_result:
+    action: receive
+    summary: Читает группа notification__notification__operation-result
+    channel:
+      $ref: '#/channels/notificationResults'
+    messages:
+    - $ref: '#/channels/notificationResults/messages/pushDelivered'
+    - $ref: '#/channels/notificationResults/messages/pushFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: notification__notification__operation-result
+        bindingVersion: 0.5.0
+  analyticsAggregatesSend:
+    action: send
+    summary: Публикует задача Flink команды Analytics
+    channel:
+      $ref: '#/channels/analyticsAggregates'
+    messages:
+    - $ref: '#/channels/analyticsAggregates/messages/cityAggregateUpdated'
+  analyticsAggregatesReceive_mirror_analytics_aggregate_event:
+    action: receive
+    summary: Читает группа mirror__analytics-aggregate__event
+    channel:
+      $ref: '#/channels/analyticsAggregates'
+    messages:
+    - $ref: '#/channels/analyticsAggregates/messages/cityAggregateUpdated'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: mirror__analytics-aggregate__event
+        bindingVersion: 0.5.0
+  partnerEventsSend:
+    action: send
+    summary: Публикует Tenant Registry
+    channel:
+      $ref: '#/channels/partnerEvents'
+    messages:
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingRequested'
+    - $ref: '#/channels/partnerEvents/messages/partnerReady'
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingFailed'
+  partnerEventsReceive_iam_partner_event:
+    action: receive
+    summary: Читает группа iam__partner__event
+    channel:
+      $ref: '#/channels/partnerEvents'
+    messages:
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingRequested'
+    - $ref: '#/channels/partnerEvents/messages/partnerReady'
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: iam__partner__event
+        bindingVersion: 0.5.0
+  partnerEventsReceive_partner_integration_partner_event:
+    action: receive
+    summary: Читает группа partner-integration__partner__event
+    channel:
+      $ref: '#/channels/partnerEvents'
+    messages:
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingRequested'
+    - $ref: '#/channels/partnerEvents/messages/partnerReady'
+    - $ref: '#/channels/partnerEvents/messages/partnerOnboardingFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-integration__partner__event
+        bindingVersion: 0.5.0
+  partnerProvisioningCommandsSend:
+    action: send
+    summary: Публикует Tenant Registry
+    channel:
+      $ref: '#/channels/partnerProvisioningCommands'
+    messages:
+    - $ref: '#/channels/partnerProvisioningCommands/messages/tenantProvisionRequested'
+  partnerProvisioningCommandsReceive_provisioner_partner_provisioning_command:
+    action: receive
+    summary: Читает группа provisioner__partner-provisioning__command
+    channel:
+      $ref: '#/channels/partnerProvisioningCommands'
+    messages:
+    - $ref: '#/channels/partnerProvisioningCommands/messages/tenantProvisionRequested'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: provisioner__partner-provisioning__command
+        bindingVersion: 0.5.0
+  partnerProvisioningResultsSend:
+    action: send
+    summary: Публикует Provisioner
+    channel:
+      $ref: '#/channels/partnerProvisioningResults'
+    messages:
+    - $ref: '#/channels/partnerProvisioningResults/messages/tenantProvisionCompleted'
+    - $ref: '#/channels/partnerProvisioningResults/messages/tenantProvisionFailed'
+  partnerProvisioningResultsReceive_tenant_registry_partner_provisioning_operation_result:
+    action: receive
+    summary: Читает группа tenant-registry__partner-provisioning__operation-result
+    channel:
+      $ref: '#/channels/partnerProvisioningResults'
+    messages:
+    - $ref: '#/channels/partnerProvisioningResults/messages/tenantProvisionCompleted'
+    - $ref: '#/channels/partnerProvisioningResults/messages/tenantProvisionFailed'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: tenant-registry__partner-provisioning__operation-result
+        bindingVersion: 0.5.0
+  partnerStreamSend:
+    action: send
+    summary: Публикует Partner Integration
+    channel:
+      $ref: '#/channels/partnerStream'
+    messages:
+    - $ref: '#/channels/partnerStream/messages/partnerStreamEvent'
+  partnerStreamReceive_partner_tenantId_partner_event:
+    action: receive
+    summary: Читает группа partner-{tenantId}__partner__event
+    channel:
+      $ref: '#/channels/partnerStream'
+    messages:
+    - $ref: '#/channels/partnerStream/messages/partnerStreamEvent'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: partner-{tenantId}__partner__event
+        bindingVersion: 0.5.0
+  qualityEventSend:
+    action: send
+    summary: Публикует контроль качества на Flink
+    channel:
+      $ref: '#/channels/qualityEvent'
+    messages:
+    - $ref: '#/channels/qualityEvent/messages/qualityRejected'
+  qualityEventReceive_data_quality_quality_event:
+    action: receive
+    summary: Читает группа data-quality__quality__event
+    channel:
+      $ref: '#/channels/qualityEvent'
+    messages:
+    - $ref: '#/channels/qualityEvent/messages/qualityRejected'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: data-quality__quality__event
+        bindingVersion: 0.5.0
+  deadLettersSend:
+    action: send
+    summary: Публикует потребитель после лимита повторов
+    channel:
+      $ref: '#/channels/deadLetters'
+    messages:
+    - $ref: '#/channels/deadLetters/messages/deadLetter'
+  deadLettersReceive_replay_topic_dlq:
+    action: receive
+    summary: Читает группа replay__{topic}__dlq
+    channel:
+      $ref: '#/channels/deadLetters'
+    messages:
+    - $ref: '#/channels/deadLetters/messages/deadLetter'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          const: replay__{topic}__dlq
+        bindingVersion: 0.5.0
+components:
+  schemas:
+    Envelope:
+      type: object
+      description: Конверт каждого сообщения; правила версии и tenant — в event-catalog.md
+      required:
+      - eventId
+      - eventType
+      - schemaVersion
+      - aggregateType
+      - aggregateId
+      - aggregateVersion
+      - occurredAt
+      - cellId
+      - cellEpoch
+      - tenantId
+      - correlationId
+      - causationId
+      - dataClassification
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        schemaVersion:
+          type: integer
+          minimum: 1
+        aggregateType:
+          type: string
+        aggregateId:
+          type: string
+        aggregateVersion:
+          type: integer
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        cellId:
+          type: string
+          enum:
+          - ru
+          - id
+          - sg
+          - br
+        cellEpoch:
+          type: integer
+          minimum: 1
+        countryCode:
+          type: string
+          minLength: 2
+          maxLength: 2
+        cityId:
+          type: string
+        tenantId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        idempotencyKey:
+          type: string
+        dataClassification:
+          type: string
+          enum:
+          - public
+          - internal
+          - personal
+          - payment
+    AggregateEnvelope:
+      type: object
+      description: 'Конверт агрегата для обменника сводной аналитики: поля Envelope, но вместо tenantId —
+        tenantIdHash. Сырой tenantId схема запрещает'
+      required:
+      - eventId
+      - eventType
+      - schemaVersion
+      - aggregateType
+      - aggregateId
+      - aggregateVersion
+      - occurredAt
+      - cellId
+      - cellEpoch
+      - tenantIdHash
+      - correlationId
+      - causationId
+      - dataClassification
+      not:
+        required:
+        - tenantId
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        schemaVersion:
+          type: integer
+          minimum: 1
+        aggregateType:
+          type: string
+        aggregateId:
+          type: string
+        aggregateVersion:
+          type: integer
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        cellId:
+          type: string
+          enum:
+          - ru
+          - id
+          - sg
+          - br
+        cellEpoch:
+          type: integer
+          minimum: 1
+        countryCode:
+          type: string
+          minLength: 2
+          maxLength: 2
+        cityId:
+          type: string
+        tenantIdHash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: 'HMAC-SHA-256 от tenantId с секретом аналитики, hex. Простой хеш короткого списка
+            партнёров обратим перебором, поэтому с секретом'
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        idempotencyKey:
+          type: string
+        dataClassification:
+          type: string
+          enum:
+          - internal
+    BookingCreatedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - status
+        - quoteId
+        - paymentId
+        - fareMinor
+        - currency
+        properties:
+          tripId:
+            type: string
+          status:
+            const: PENDING
+          quoteId:
+            type: string
+          paymentId:
+            type: string
+          fareMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          pickupZoneId:
+            type: string
+          dropoffZoneId:
+            type: string
+    BookingConfirmedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - status
+        - driverRef
+        properties:
+          tripId:
+            type: string
+          status:
+            const: CONFIRMED
+          driverRef:
+            type: string
+    BookingCancelledPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - status
+        - reason
+        properties:
+          tripId:
+            type: string
+          status:
+            const: CANCELLED
+          reason:
+            type: string
+            description: 'Расширяемое поле: незнакомое значение не ошибка'
+            examples:
+            - passenger
+            - driver_cancelled
+            - driver_not_found
+            - fraud
+            - payment_declined
+            - payment_timeout
+            - confirmation_timeout
+          driverRef:
+            type: string
+            description: Назначенный водитель; есть, если отмена после назначения. Payouts начисляет ему плату за отмену
+          cancellationFeeMinor:
+            type: integer
+            minimum: 0
+            description: 'Плата за позднюю отмену пассажиром по настройкам города. Booking заполняет поле, когда
+              бесплатное окно после назначения водителя прошло, водитель не опоздал на 5 минут и больше к обещанной
+              подаче (опоздание считается по времени прибытия, а пока он едет — по моменту отмены) и не стоит
+              (stalled). Нет поля или 0 — платы нет, Payments снимает заморозку целиком.
+              Больше 0 — Payments списывает из заморозки только эту сумму, остаток освобождается'
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+            description: Валюта платы за отмену, ISO 4217; обязательна вместе с cancellationFeeMinor
+        dependencies:
+          cancellationFeeMinor:
+          - currency
+    TripStartedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - status
+        - startedAt
+        properties:
+          tripId:
+            type: string
+          status:
+            const: STARTED
+          startedAt:
+            type: string
+            format: date-time
+    TripCompletedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - status
+        - fareMinor
+        - currency
+        properties:
+          tripId:
+            type: string
+          status:
+            const: COMPLETED
+          driverRef:
+            type: string
+            description: 'Водитель поездки. Payouts начисляет ему по этому событию, не дожидаясь списания с пассажира:
+              риск неоплаты несёт платформа'
+          fareMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          dropoffCountryCode:
+            type: string
+            minLength: 2
+            maxLength: 2
+    DebtPaymentRequestedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - paymentId
+        - attempt
+        - paymentMethodRef
+        properties:
+          tripId:
+            type: string
+            description: Поездка, по которой остался долг
+          paymentId:
+            type: string
+            description: Платёж с долгом; ключ партиции, как у команды возврата
+          attempt:
+            type: integer
+            minimum: 1
+            description: 'Номер попытки оплаты долга. Booking выдаёт его в одной транзакции с outbox; повтор запроса
+              приложения с тем же ключом идемпотентности получает тот же номер. Payments строит ключ шлюза
+              <paymentId>:debt:<attempt> и не начинает новую попытку, пока исход открытой неизвестен'
+          paymentMethodRef:
+            type: string
+            description: 'Токен карты у платёжного провайдера, которую выбрал пассажир, в том числе новой.
+              Реквизитов карты в событии нет'
+    FraudDecisionPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - decision
+        - modelVersion
+        properties:
+          tripId:
+            type: string
+          decision:
+            type: string
+            enum:
+            - passed
+            - failed
+          reason:
+            type: string
+            description: Расширяемое поле
+            examples:
+            - velocity
+            - device
+            - debt
+            - manual
+          modelVersion:
+            type: string
+    DriverAssignedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - driverRef
+        - etaSeconds
+        properties:
+          tripId:
+            type: string
+          driverRef:
+            type: string
+          etaSeconds:
+            type: integer
+            minimum: 0
+            description: Обещанное время подачи — occurredAt + etaSeconds; от него считается опоздание водителя
+    DriverApproachChangedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - driverRef
+        - status
+        properties:
+          tripId:
+            type: string
+          driverRef:
+            type: string
+          status:
+            type: string
+            enum:
+            - approaching
+            - stalled
+            - arrived
+            description: 'Driver по геопозиции назначенного водителя: едет к пассажиру, не движется к нему
+              (stalled — 3 минуты без приближения к точке подачи, допущение) или приехал. Публикуется при смене
+              статуса; Booking хранит последний по версии и не берёт плату за отмену при stalled'
+    DriverAssignmentCancelledPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - driverRef
+        - reason
+        - reassignDeadline
+        properties:
+          tripId:
+            type: string
+          driverRef:
+            type: string
+          reason:
+            type: string
+            description: Расширяемое поле
+            examples:
+            - driver_cancelled
+            - driver_unreachable
+          reassignDeadline:
+            type: string
+            format: date-time
+    DriverNotFoundPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tripId
+        - searchStartedAt
+        properties:
+          tripId:
+            type: string
+          searchStartedAt:
+            type: string
+            format: date-time
+          afterReassignment:
+            type: boolean
+    DriverLocationPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - driverId
+        - shiftId
+        - seq
+        - lat
+        - lon
+        - recordedAt
+        properties:
+          driverId:
+            type: string
+          shiftId:
+            type: string
+          seq:
+            type: integer
+            minimum: 0
+          lat:
+            type: number
+          lon:
+            type: number
+          recordedAt:
+            type: string
+            format: date-time
+    FareQuotedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - quoteId
+        - zoneId
+        - fareMinor
+        - currency
+        - validUntil
+        properties:
+          quoteId:
+            type: string
+          zoneId:
+            type: string
+          fareMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          validUntil:
+            type: string
+            format: date-time
+          surgeVersion:
+            type: integer
+            minimum: 0
+          routeProvider:
+            type: string
+    SurgeChangedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - zoneId
+        - multiplier
+        - featureVersion
+        properties:
+          zoneId:
+            type: string
+          multiplier:
+            type: number
+            minimum: 1
+          featureVersion:
+            type: integer
+            minimum: 1
+    ZoneDemandSupplyPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - zoneId
+        - windowStart
+        - windowEnd
+        - demand
+        - freeDrivers
+        - featureVersion
+        properties:
+          zoneId:
+            type: string
+          windowStart:
+            type: string
+            format: date-time
+          windowEnd:
+            type: string
+            format: date-time
+          demand:
+            type: integer
+            minimum: 0
+          freeDrivers:
+            type: integer
+            minimum: 0
+          featureVersion:
+            type: integer
+            minimum: 1
+    ZoneSnapshotPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - zoneId
+        - cityId
+        - version
+        - active
+        properties:
+          zoneId:
+            type: string
+          cityId:
+            type: string
+          version:
+            type: integer
+            minimum: 1
+          active:
+            type: boolean
+    TariffSnapshotPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - tariffId
+        - version
+        - countryCode
+        - currency
+        - validFrom
+        properties:
+          tariffId:
+            type: string
+          version:
+            type: integer
+            minimum: 1
+          countryCode:
+            type: string
+            minLength: 2
+            maxLength: 2
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          validFrom:
+            type: string
+            format: date-time
+    PaymentStatePayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - paymentId
+        - tripId
+        - amountMinor
+        - currency
+        properties:
+          paymentId:
+            type: string
+          tripId:
+            type: string
+          amountMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          reason:
+            type: string
+            description: 'Расширяемое поле. У PaymentCaptured: cancellation_fee — списана только плата за позднюю
+              отмену; debt_collected — взыскан долг по этому платежу, Booking снимает его. У
+              PaymentCaptureFailed: debt_collection — карта, выбранная для оплаты долга, отклонена, долг остаётся;
+              debt_attempt_in_progress — попытка по долгу уже открыта или платёж в разборе; debt_attempt_stale —
+              номер попытки меньше последнего или равен ему с другой картой, а после возврата долга сверкой — и с
+              той же картой; Booking нумерует следующую после debtAttempt'
+            examples:
+            - declined
+            - not_executed
+            - no_active_hold
+            - cancellation_fee
+            - debt_collected
+            - debt_collection
+            - debt_attempt_in_progress
+            - debt_attempt_stale
+          debtAttempt:
+            type: integer
+            minimum: 1
+            description: Номер попытки оплаты долга, на которую отвечает событие; у debt_attempt_stale — последний
+              номер, который видел Payments. Есть у причин долга
+    RefundRequestedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - refundId
+        - paymentId
+        - tripId
+        - amountMinor
+        - currency
+        - initiator
+        - reason
+        properties:
+          refundId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+            description: 'Ключ возврата: номер заявки пассажира или решения правила автоматического возврата.
+              Повтор команды с тем же refundId не создаёт второй возврат. Без двоеточия: refundId — последняя
+              часть ключа операции <paymentId>:refund:<refundId>; команда вне формата уходит в DLQ с причиной
+              refund_id_invalid'
+          paymentId:
+            type: string
+          tripId:
+            type: string
+          amountMinor:
+            type: integer
+            minimum: 1
+            description: Сумма возврата; вместе с прошлыми возвратами не больше списанного
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          initiator:
+            type: string
+            enum:
+            - support
+            - refund_rules
+            description: 'support — решение оператора поддержки по заявке пассажира, refund_rules — правило
+              автоматического возврата двойного списания по PaymentReviewRequired(double_charge). Других
+              инициаторов нет'
+          operatorId:
+            type: string
+            description: Оператор поддержки, принявший решение; есть только у initiator=support
+          driverRef:
+            type: string
+            description: 'Водитель поездки, вину которого подтвердила поддержка; есть только у initiator=support.
+              Payments не толкует поле и передаёт его в PaymentRefunded, а Payouts удерживает сумму возврата из
+              начисления этого водителя. Нет поля — убыток несёт платформа'
+          reason:
+            type: string
+            description: Расширяемое поле
+            examples:
+            - double_charge
+            - wrong_cancellation_fee
+            - amount_error
+            - passenger_claim
+            - driver_fault
+    PaymentRefundPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - refundId
+        - paymentId
+        - tripId
+        - amountMinor
+        - currency
+        properties:
+          refundId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+          paymentId:
+            type: string
+          tripId:
+            type: string
+          amountMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          driverRef:
+            type: string
+            description: 'Водитель из команды возврата, если поддержка подтвердила его вину. По PaymentRefunded с этим
+              полем Payouts уменьшает остаток водителя на amountMinor ровно один раз по refundId платежа; копия
+              события с новым eventId остаток не меняет'
+          reason:
+            type: string
+            description: Расширяемое поле; у PaymentRefundFailed — причина отказа
+            examples:
+            - declined
+            - amount_exceeds_captured
+            - not_captured
+            - not_executed
+            - not_executed_limit
+    PaymentReviewRequiredPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - paymentId
+        - tripId
+        - caseId
+        - reason
+        properties:
+          paymentId:
+            type: string
+          tripId:
+            type: string
+          caseId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+            description: Номер разбора; у double_charge он же refundId возврата, поэтому формат тот же
+          refundId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+            description: Есть, если разбор открыт по возврату, исход которого неизвестен дольше часа
+          amountMinor:
+            type: integer
+            minimum: 1
+            description: 'У double_charge — лишняя сумма второго списания; по ней правило Support Service
+              отправляет возврат с refundId = caseId'
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          reason:
+            type: string
+            description: Расширяемое поле
+            examples:
+            - capture_declined
+            - capture_not_executed
+            - release_declined
+            - release_not_executed
+            - unknown_timeout
+            - late_effect
+            - not_executed_limit
+            - trip_without_hold
+            - reconciliation_mismatch
+            - double_charge
+    PaymentReviewResolvedPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - paymentId
+        - tripId
+        - caseId
+        - decision
+        if:
+          required:
+          - decision
+          properties:
+            decision:
+              const: debt
+        then:
+          required:
+          - amountMinor
+          - currency
+        properties:
+          paymentId:
+            type: string
+          tripId:
+            type: string
+          caseId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+            description: 'Номер закрываемого разбора. Один исход может закрыть два разбора — unknown_timeout по
+              автовозврату и сам double_charge: тогда событий два, у каждого свой caseId'
+          refundId:
+            type: string
+            pattern: '^[A-Za-z0-9._-]{1,64}$'
+            description: Есть у итога разбора возврата
+          amountMinor:
+            type: integer
+            minimum: 1
+            description: 'У debt — сумма долга: сумма несостоявшегося списания, то есть итог поездки или плата за
+              позднюю отмену; её приложение показывает пассажиру, на неё идёт debt_capture'
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          decision:
+            type: string
+            description: 'debt — долг пассажира; Booking не принимает его новые заказы до PaymentCaptured с причиной
+              debt_collected по этому платежу, погасить долг пассажир может в приложении (DebtPaymentRequested).
+              captured у разбора неизвестного исхода оплаты долга или у reconciliation_mismatch, когда сверка
+              нашла списание по платежу в долге, — долг погашен, Booking его снимает. held и
+              hold_failed — поздний ответ по hold после разбора unknown_timeout: заморозка есть или её нет. Разбор
+              unknown_timeout закрывает только определённый ответ провайдера из журнала шлюза. refunded и
+              refund_failed — итог разбора возврата, в том числе double_charge. На начисление водителю итог разбора
+              не влияет'
+            enum:
+            - captured
+            - released
+            - debt
+            - written_off
+            - held
+            - hold_failed
+            - refunded
+            - refund_failed
+    PayoutPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - payoutId
+        - driverRef
+        - amountMinor
+        - currency
+        properties:
+          payoutId:
+            type: string
+          driverRef:
+            type: string
+          amountMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          reason:
+            type: string
+    ProviderOperationCommand:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - operation
+        - idempotencyKey
+        - executeBefore
+        - operationEpoch
+        oneOf:
+        - required:
+          - paymentId
+          - paymentEpoch
+        - required:
+          - payoutId
+          not:
+            required:
+            - paymentEpoch
+        if:
+          required:
+          - operation
+          properties:
+            operation:
+              const: debt_capture
+        then:
+          required:
+          - paymentMethodRef
+        properties:
+          operation:
+            type: string
+            description: 'Расширяемое поле. refund приходит только из команды возврата Payments, capture может
+              быть частичным: amountMinor меньше заморозки, остаток провайдер освобождает сам. debt_capture —
+              взыскание долга: списание без заморозки с карты paymentMethodRef, ключ <paymentId>:debt:<attempt>'
+            examples:
+            - hold
+            - capture
+            - release
+            - refund
+            - debt_capture
+            - payout
+            - status
+          paymentMethodRef:
+            type: string
+            description: Токен карты, выбранной пассажиром; только у debt_capture
+          providerReference:
+            type: string
+            description: 'У refund по разбору double_charge — ссылка провайдера на лишнее списание; без поля
+              возврат идёт по исходному списанию платежа'
+          paymentId:
+            type: string
+          payoutId:
+            type: string
+          idempotencyKey:
+            type: string
+          amountMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+          executeBefore:
+            type: string
+            format: date-time
+            description: После срока шлюз не начинает новый вызов, а запрашивает статус
+          operationEpoch:
+            type: integer
+            minimum: 1
+            description: Эпоха ячейки, в которой создан ключ операции
+          paymentEpoch:
+            type: integer
+            minimum: 1
+            description: 'Эпоха ячейки, в которой создан заказ. Обязательна для команды по paymentId: без неё
+              команда не проходит схему и уходит в DLQ, шлюз её не исполняет. По заказу прошлой эпохи неизвестный
+              ключ проверяется через status. У выплаты поля нет: её ключ живёт в эпохе operationEpoch'
+          attempt:
+            type: integer
+            minimum: 1
+    ProviderOperationResult:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - operation
+        - idempotencyKey
+        - executeBefore
+        - result
+        - resolvedBy
+        oneOf:
+        - required:
+          - paymentId
+          - paymentEpoch
+        - required:
+          - payoutId
+          not:
+            required:
+            - paymentEpoch
+        if:
+          required:
+          - result
+          properties:
+            result:
+              const: not_executed
+        then:
+          properties:
+            resolvedBy:
+              enum:
+              - status
+              - operator
+        properties:
+          operation:
+            type: string
+          paymentId:
+            type: string
+          payoutId:
+            type: string
+          idempotencyKey:
+            type: string
+          paymentEpoch:
+            type: integer
+            minimum: 1
+            description: Копия paymentEpoch из команды; Payments сверяет её, ключ и операцию со своей записью
+          executeBefore:
+            type: string
+            format: date-time
+            description: Срок попытки, к которой относится результат; результат прошлой попытки не меняет состояние
+          amountMinor:
+            type: integer
+            minimum: 0
+          result:
+            type: string
+            enum:
+            - completed
+            - declined
+            - not_executed
+            - unknown
+          resolvedBy:
+            type: string
+            enum:
+            - call
+            - status
+            - journal
+            - operator
+            description: 'call — ответ на вызов провайдера; status — ответ на запрос статуса; journal — ответ из
+              журнала шлюза на повторную команду с уже известным исходом; operator — ответ провайдера, который
+              дежурный Payments получил вне API и внёс в журнал шлюза со второй подписью, когда status недоступен
+              дольше срока разбора; записанный исход журнал не переписывает. not_executed допустим только с
+              resolvedBy=status или operator и только после executeBefore; повтор сохранённого not_executed из
+              журнала несёт исходный resolvedBy, а не journal'
+          providerReference:
+            type: string
+          reason:
+            type: string
+          checkedAt:
+            type: string
+            format: date-time
+    MapSearchCommand:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - requestId
+        - operation
+        - purpose
+        - countryCode
+        - executeBefore
+        properties:
+          requestId:
+            type: string
+          operation:
+            type: string
+            enum:
+            - route
+            - geocode
+            - suggestion_refresh
+          purpose:
+            type: string
+            enum:
+            - quote
+            - trip
+            - geocode
+            - suggestion_refresh
+          countryCode:
+            type: string
+            minLength: 2
+            maxLength: 2
+          executeBefore:
+            type: string
+            format: date-time
+          origin:
+            type: object
+          destination:
+            type: object
+          query:
+            type: string
+            maxLength: 256
+    MapSearchResult:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - requestId
+        - result
+        properties:
+          requestId:
+            type: string
+          result:
+            type: string
+            enum:
+            - completed
+            - failed
+            - expired
+          provider:
+            type: string
+          routeSource:
+            type: string
+            enum:
+            - primary
+            - fallback
+            - projection
+          candidates:
+            type: array
+            items:
+              type: object
+          route:
+            type: object
+          projectionVersion:
+            type: integer
+            minimum: 1
+          sourceVersion:
+            type: integer
+            minimum: 1
+          asOf:
+            type: string
+            format: date-time
+          expiresAt:
+            type: string
+            format: date-time
+          reason:
+            type: string
+            description: Расширяемое поле
+            examples:
+            - provider_error
+            - quota_exhausted
+            - expired
+    PushCommand:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - notificationId
+        - recipientRef
+        - templateId
+        - executeBefore
+        properties:
+          notificationId:
+            type: string
+          recipientRef:
+            type: string
+          templateId:
+            type: string
+          channel:
+            type: string
+            enum:
+            - fcm
+            - apns
+            - huawei
+          executeBefore:
+            type: string
+            format: date-time
+    PushResult:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - notificationId
+        - result
+        properties:
+          notificationId:
+            type: string
+          result:
+            type: string
+            enum:
+            - delivered
+            - failed
+            - expired
+          providerReference:
+            type: string
+          reason:
+            type: string
+    CityAggregatePayload:
+      allOf:
+      - $ref: '#/components/schemas/AggregateEnvelope'
+      - type: object
+        required:
+        - cityId
+        - windowStart
+        - windowEnd
+        - trips
+        properties:
+          cityId:
+            type: string
+          windowStart:
+            type: string
+            format: date-time
+          windowEnd:
+            type: string
+            format: date-time
+          trips:
+            type: integer
+            minimum: 0
+          cancellations:
+            type: integer
+            minimum: 0
+          medianWaitSeconds:
+            type: integer
+            minimum: 0
+          revenueMinor:
+            type: integer
+            minimum: 0
+          currency:
+            type: string
+            minLength: 3
+            maxLength: 3
+      description: 'dataClassification всегда internal: персональных данных в агрегате нет. Партнёр — только
+        tenantIdHash конверта; строки с менее чем 20 поездками не публикуются'
+    PartnerOnboardingPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - onboardingId
+        - tier
+        properties:
+          onboardingId:
+            type: string
+          tier:
+            type: string
+            enum:
+            - shared
+            - dedicated_cell
+          reason:
+            type: string
+    TenantProvisionCommand:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - onboardingId
+        - step
+        properties:
+          onboardingId:
+            type: string
+          step:
+            type: string
+            enum:
+            - database
+            - kafka
+            - cache
+            - search
+            - storage
+            - keys
+            - dedicated_cell
+    TenantProvisionResult:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - onboardingId
+        - step
+        - result
+        properties:
+          onboardingId:
+            type: string
+          step:
+            type: string
+            enum:
+            - database
+            - kafka
+            - cache
+            - search
+            - storage
+            - keys
+            - dedicated_cell
+          result:
+            type: string
+            enum:
+            - completed
+            - failed
+          reason:
+            type: string
+    PartnerStreamPayload:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - sourceEventType
+        - sourceEventId
+        - data
+        properties:
+          sourceEventType:
+            type: string
+          sourceEventId:
+            type: string
+            format: uuid
+          data:
+            type: object
+      description: tenantId в конверте равен tenantId из имени топика
+    WrappedOriginal:
+      type: object
+      description: Исходное сообщение без изменений; причина и происхождение — в заголовках
+    TraceHeaders:
+      type: object
+      properties:
+        traceparent:
+          type: string
+          description: W3C Trace Context
+    DeadLetterHeaders:
+      type: object
+      required:
+      - sourceTopic
+      - sourcePartition
+      - sourceOffset
+      - consumerGroup
+      - attempts
+      - errorClass
+      properties:
+        traceparent:
+          type: string
+        sourceTopic:
+          type: string
+        sourcePartition:
+          type: integer
+          minimum: 0
+        sourceOffset:
+          type: integer
+          minimum: 0
+        consumerGroup:
+          type: string
+        attempts:
+          type: integer
+          minimum: 1
+        errorClass:
+          type: string
+        firstFailedAt:
+          type: string
+          format: date-time
+    QuarantineHeaders:
+      type: object
+      required:
+      - sourceTopic
+      - sourcePartition
+      - sourceOffset
+      - rule
+      properties:
+        traceparent:
+          type: string
+        sourceTopic:
+          type: string
+        sourcePartition:
+          type: integer
+          minimum: 0
+        sourceOffset:
+          type: integer
+          minimum: 0
+        rule:
+          type: string
+  messages:
+    BookingCreated:
+      name: BookingCreated
+      title: BookingCreated
+      summary: Заказ создан в статусе PENDING, цена зафиксирована котировкой
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/BookingCreatedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    BookingConfirmed:
+      name: BookingConfirmed
+      title: BookingConfirmed
+      summary: Водитель назначен, деньги заморожены, риск проверен
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/BookingConfirmedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    BookingCancelled:
+      name: BookingCancelled
+      title: BookingCancelled
+      summary: Заказ отменён до начала поездки
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/BookingCancelledPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    TripStarted:
+      name: TripStarted
+      title: TripStarted
+      summary: Поездка началась, отмена дальше не публикуется
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TripStartedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    TripCompleted:
+      name: TripCompleted
+      title: TripCompleted
+      summary: Поездка завершена, итоговая сумма
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TripCompletedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DebtPaymentRequested:
+      name: DebtPaymentRequested
+      title: DebtPaymentRequested
+      summary: 'Пассажир оплачивает долг в приложении картой на выбор; Payments взыскивает его операцией
+        debt_capture'
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DebtPaymentRequestedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    FraudCheckPassed:
+      name: FraudCheckPassed
+      title: FraudCheckPassed
+      summary: Риск проверен, заказ можно подтверждать
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/FraudDecisionPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    FraudCheckFailed:
+      name: FraudCheckFailed
+      title: FraudCheckFailed
+      summary: Риск не принят, заказ отменяется
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/FraudDecisionPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DriverAssigned:
+      name: DriverAssigned
+      title: DriverAssigned
+      summary: Водитель назначен на поездку
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DriverAssignedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DriverApproachChanged:
+      name: DriverApproachChanged
+      title: DriverApproachChanged
+      summary: Назначенный водитель едет к пассажиру, остановился или приехал
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DriverApproachChangedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DriverAssignmentCancelled:
+      name: DriverAssignmentCancelled
+      title: DriverAssignmentCancelled
+      summary: Водитель отказался или не отвечает, идёт поиск замены
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DriverAssignmentCancelledPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DriverNotFound:
+      name: DriverNotFound
+      title: DriverNotFound
+      summary: Поиск или замена водителя не уложились в срок
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DriverNotFoundPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tripId'
+          bindingVersion: 0.5.0
+    DriverLocationUpdated:
+      name: DriverLocationUpdated
+      title: DriverLocationUpdated
+      summary: Координата водителя с версией shiftId и seq
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/DriverLocationPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: driverId'
+          bindingVersion: 0.5.0
+    FareQuoted:
+      name: FareQuoted
+      title: FareQuoted
+      summary: Котировка выдана пассажиру
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/FareQuotedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: quoteId или zoneId'
+          bindingVersion: 0.5.0
+    SurgeChanged:
+      name: SurgeChanged
+      title: SurgeChanged
+      summary: Надбавка в зоне изменилась
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/SurgeChangedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: quoteId или zoneId'
+          bindingVersion: 0.5.0
+    ZoneDemandSupplyUpdated:
+      name: ZoneDemandSupplyUpdated
+      title: ZoneDemandSupplyUpdated
+      summary: Спрос и свободные водители по зоне за окно
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ZoneDemandSupplyPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: zoneId'
+          bindingVersion: 0.5.0
+    ZoneSnapshot:
+      name: ZoneSnapshot
+      title: ZoneSnapshot
+      summary: Снимок зоны обслуживания
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ZoneSnapshotPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: zoneId'
+          bindingVersion: 0.5.0
+    TariffSnapshot:
+      name: TariffSnapshot
+      title: TariffSnapshot
+      summary: Снимок тарифа
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TariffSnapshotPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tariffId'
+          bindingVersion: 0.5.0
+    PaymentHeld:
+      name: PaymentHeld
+      title: PaymentHeld
+      summary: Деньги заморожены
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentStatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentHoldFailed:
+      name: PaymentHoldFailed
+      title: PaymentHoldFailed
+      summary: Заморозка не прошла
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentStatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentReleased:
+      name: PaymentReleased
+      title: PaymentReleased
+      summary: Заморозка снята
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentStatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentCaptured:
+      name: PaymentCaptured
+      title: PaymentCaptured
+      summary: Деньги списаны
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentStatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentCaptureFailed:
+      name: PaymentCaptureFailed
+      title: PaymentCaptureFailed
+      summary: Списание не прошло, открыт разбор
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentStatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    RefundRequested:
+      name: RefundRequested
+      title: RefundRequested
+      summary: 'Команда Payments: вернуть деньги пассажиру. Пишут только Support Service и его правила
+        автоматического возврата'
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/RefundRequestedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentRefunded:
+      name: PaymentRefunded
+      title: PaymentRefunded
+      summary: Payments вернул пассажиру деньги по команде возврата
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentRefundPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentRefundFailed:
+      name: PaymentRefundFailed
+      title: PaymentRefundFailed
+      summary: Возврат не выполнен; Support Service сообщает пассажиру и решает заявку дальше
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentRefundPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentReviewRequired:
+      name: PaymentReviewRequired
+      title: PaymentReviewRequired
+      summary: Платёж передан на разбор дежурному команды Payments
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentReviewRequiredPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PaymentReviewResolved:
+      name: PaymentReviewResolved
+      title: PaymentReviewResolved
+      summary: Разбор платежа закрыт
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PaymentReviewResolvedPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    PayoutSent:
+      name: PayoutSent
+      title: PayoutSent
+      summary: Банк принял выплату водителю; «проведена» ставит выписка или status
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PayoutPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: payoutId'
+          bindingVersion: 0.5.0
+    PayoutFailed:
+      name: PayoutFailed
+      title: PayoutFailed
+      summary: Выплата не прошла
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PayoutPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: payoutId'
+          bindingVersion: 0.5.0
+    ProviderOperationRequested:
+      name: ProviderOperationRequested
+      title: ProviderOperationRequested
+      summary: Команда шлюзу внешней платёжной системы
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ProviderOperationCommand'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    ProviderOperationCompleted:
+      name: ProviderOperationCompleted
+      title: ProviderOperationCompleted
+      summary: Провайдер исполнил операцию
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ProviderOperationResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    ProviderOperationDeclined:
+      name: ProviderOperationDeclined
+      title: ProviderOperationDeclined
+      summary: Провайдер отказал
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ProviderOperationResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    ProviderOperationNotExecuted:
+      name: ProviderOperationNotExecuted
+      title: ProviderOperationNotExecuted
+      summary: Срок истёк, провайдер подтвердил NOT_FOUND
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ProviderOperationResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    ProviderOperationUnknown:
+      name: ProviderOperationUnknown
+      title: ProviderOperationUnknown
+      summary: Исход не известен, шлюз продолжает запрашивать статус
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/ProviderOperationResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: paymentId'
+          bindingVersion: 0.5.0
+    MapSearchRequested:
+      name: MapSearchRequested
+      title: MapSearchRequested
+      summary: Команда маршрута, геокодирования или пополнения проекции
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/MapSearchCommand'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: requestId'
+          bindingVersion: 0.5.0
+    MapSearchCompleted:
+      name: MapSearchCompleted
+      title: MapSearchCompleted
+      summary: Нормализованный адрес или маршрут
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/MapSearchResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: requestId'
+          bindingVersion: 0.5.0
+    MapSearchFailed:
+      name: MapSearchFailed
+      title: MapSearchFailed
+      summary: Ошибка провайдера, исчерпанная квота или истёкший срок
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/MapSearchResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: requestId'
+          bindingVersion: 0.5.0
+    PushRequested:
+      name: PushRequested
+      title: PushRequested
+      summary: Команда отправить push до executeBefore
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PushCommand'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: notificationId'
+          bindingVersion: 0.5.0
+    PushDelivered:
+      name: PushDelivered
+      title: PushDelivered
+      summary: Провайдер принял push
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PushResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: notificationId'
+          bindingVersion: 0.5.0
+    PushFailed:
+      name: PushFailed
+      title: PushFailed
+      summary: Отказ провайдера или истёк executeBefore
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PushResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: notificationId'
+          bindingVersion: 0.5.0
+    CityAggregateUpdated:
+      name: CityAggregateUpdated
+      title: CityAggregateUpdated
+      summary: Сводные показатели города за час без ПДн
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/CityAggregatePayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: cityId'
+          bindingVersion: 0.5.0
+    PartnerOnboardingRequested:
+      name: PartnerOnboardingRequested
+      title: PartnerOnboardingRequested
+      summary: Заявка партнёра прошла проверку критериев
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PartnerOnboardingPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    PartnerReady:
+      name: PartnerReady
+      title: PartnerReady
+      summary: Ресурсы партнёра созданы, проверка изоляции пройдена
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PartnerOnboardingPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    PartnerOnboardingFailed:
+      name: PartnerOnboardingFailed
+      title: PartnerOnboardingFailed
+      summary: Подключение партнёра остановлено
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PartnerOnboardingPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    TenantProvisionRequested:
+      name: TenantProvisionRequested
+      title: TenantProvisionRequested
+      summary: Команда создать ресурс партнёра
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TenantProvisionCommand'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    TenantProvisionCompleted:
+      name: TenantProvisionCompleted
+      title: TenantProvisionCompleted
+      summary: Ресурс партнёра создан
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TenantProvisionResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    TenantProvisionFailed:
+      name: TenantProvisionFailed
+      title: TenantProvisionFailed
+      summary: Ресурс партнёра не создан
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/TenantProvisionResult'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: tenantId'
+          bindingVersion: 0.5.0
+    PartnerStreamEvent:
+      name: PartnerStreamEvent
+      title: PartnerStreamEvent
+      summary: Копия события только этого партнёра
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/TraceHeaders'
+      payload:
+        $ref: '#/components/schemas/PartnerStreamPayload'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: aggregateId'
+          bindingVersion: 0.5.0
+    QualityRejected:
+      name: QualityRejected
+      title: QualityRejected
+      summary: Сообщение не прошло проверку качества
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/QuarantineHeaders'
+      payload:
+        $ref: '#/components/schemas/WrappedOriginal'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: исходный ключ'
+          bindingVersion: 0.5.0
+    DeadLetter:
+      name: DeadLetter
+      title: DeadLetter
+      summary: Сообщение, которое потребитель не смог обработать после повторов
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/DeadLetterHeaders'
+      payload:
+        $ref: '#/components/schemas/WrappedOriginal'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: 'Ключ партиции: исходный ключ'
+          bindingVersion: 0.5.0
+  securitySchemes:
+    cellToken:
+      type: oauth2
+      description: 'SASL/OAUTHBEARER: токен сервисного аккаунта ячейки, срок 15 минут, claim cellEpoch'
+      flows:
+        clientCredentials:
+          tokenUrl: https://secrets.cell.gofuture.internal/oauth/token
+          availableScopes:
+            kafka:produce: запись в свои топики
+            kafka:consume: чтение по ACL группы
+      scopes:
+      - kafka:produce
+      - kafka:consume

@@ -1,0 +1,62 @@
+@startuml
+title Платёж: неизвестный исход, срок операции, отказ списания
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+participant "Booking" as booking
+queue "Kafka ячейки" as kafka
+participant "Payments" as payments
+participant "Шлюз платёжной\nсистемы" as gateway
+participant "Провайдер" as provider
+participant "Дежурный\nкоманды Payments" as ops
+
+group Неизвестный исход hold и поздний результат после отмены
+  kafka ->> gateway : hold, executeBefore
+  gateway -> provider : hold
+  provider --> gateway : таймаут ответа
+  gateway ->> kafka : ProviderOperationUnknown
+  kafka ->> payments : UNKNOWN
+  booking ->> kafka : BookingCancelled(payment_timeout)
+  kafka ->> payments : отмена запоминается, release вслепую не делается
+  gateway -> provider : status по тому же ключу
+  provider --> gateway : операция исполнена
+  gateway ->> kafka : ProviderOperationCompleted(hold, resolvedBy=status)
+  kafka ->> payments : поздний hold
+  payments ->> kafka : ProviderOperationRequested(release)
+  note right of payments : Компенсирует владелец эффекта.\nПовтор release отсекают inbox\nи журнал шлюза: один эффект
+end
+
+group Команда после executeBefore
+  kafka ->> gateway : повторная доставка, срок истёк
+  gateway -> provider : status, новый вызов запрещён
+  alt Провайдер знает ключ
+    gateway ->> kafka : ProviderOperationCompleted или Declined
+  else Подтверждённый NOT_FOUND
+    gateway ->> kafka : ProviderOperationNotExecuted
+    kafka ->> payments : NotExecuted для capture или release
+    alt Первый или второй подряд
+      payments ->> kafka : та же команда, тот же ключ, новый executeBefore
+      note right of gateway : Ключ известен с NotExecuted, срок новый:\nдо срока — CALL_STARTED и вызов,\nпосле — снова status
+    else Третий подряд
+      payments ->> kafka : PaymentReviewRequired(not_executed_limit)
+      payments -> ops : Случай в очереди разбора
+    end
+  else status не ответил
+    gateway ->> kafka : ProviderOperationUnknown, следующая попытка status
+  end
+end
+
+group Отказ списания и ручной разбор
+  kafka ->> gateway : capture
+  gateway -> provider : capture
+  provider --> gateway : отказ
+  gateway ->> kafka : ProviderOperationDeclined(capture)
+  kafka ->> payments : отказ capture
+  payments ->> kafka : PaymentCaptureFailed, PaymentReviewRequired(capture_declined)
+  payments -> ops : Случай в очереди разбора
+  ops -> payments : status, затем решение по runbook
+  payments ->> kafka : PaymentReviewResolved(captured, debt или written_off)
+  note right of payments : Начисление водителю уже сделано по TripCompleted,\nитог разбора его не меняет. При debt Booking\nне принимает новые заказы до PaymentCaptured(debt_collected)
+end
+@enduml

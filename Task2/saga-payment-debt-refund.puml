@@ -1,0 +1,65 @@
+@startuml
+title Платёж: долг, возврат, двойное списание
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+participant "Booking" as booking
+queue "Kafka ячейки" as kafka
+participant "Payments" as payments
+participant "Шлюз платёжной\nсистемы" as gateway
+participant "Провайдер" as provider
+participant "Support Service" as support
+participant "Payouts" as payouts
+
+group Погашение долга: пассажир платит картой на выбор
+  booking ->> kafka : DebtPaymentRequested\n(attempt, paymentMethodRef)\nв payment-debt~__v1~__command
+  kafka ->> payments : попытка открыта
+  payments ->> kafka : ProviderOperationRequested(debt_capture),\nключ <paymentId>:debt:<attempt>
+  kafka ->> gateway : debt_capture, paymentEpoch, executeBefore
+  gateway -> provider : списание с выбранной карты
+  alt Карта приняла
+    gateway ->> kafka : ProviderOperationCompleted(debt_capture)
+    payments ->> kafka : PaymentCaptured(debt_collected, attempt)
+    kafka ->> booking : долг снят; других долгов нет —\nзаказы принимаются
+  else Карта отклонена
+    gateway ->> kafka : ProviderOperationDeclined(debt_capture)
+    payments ->> kafka : PaymentCaptureFailed(debt_collection, attempt)
+    kafka ->> booking : попытка закрыта,\nпассажир выбирает другую карту
+  end
+  note right of payments : Пока попытка открыта, Booking отвечает 409.\nЗапрос, который исполнять нельзя, получает\nPaymentCaptureFailed(debt_attempt_in_progress\nили debt_attempt_stale). Ответ шлюза принимается\nтолько с точным ключом открытой попытки;\nNotExecuted — повтор с тем же ключом.\nПовторов по расписанию нет
+end
+
+group Возврат по заявке, повторный и поздний refund
+  support ->> kafka : RefundRequested(refundId,\ninitiator=support или refund_rules;\ndriverRef, если оператор\nподтвердил вину водителя)
+  kafka ->> payments : проверка инициатора, суммы и refundId
+  payments ->> kafka : ProviderOperationRequested(refund),\nключ <paymentId>:refund:<refundId>
+  kafka ->> gateway : refund, paymentEpoch, executeBefore
+  gateway -> provider : refund
+  provider --> gateway : ответ потерян
+  gateway ->> kafka : ProviderOperationUnknown
+  note right of payments : Через час без ответа —\nPaymentReviewRequired(unknown_timeout)\nс refundId: технический разбор\nисхода, не решение о возврате
+  gateway -> provider : status по ключу refund
+  gateway ->> kafka : ProviderOperationCompleted(refund, resolvedBy=status)
+  kafka ->> payments : поздний результат
+  payments ->> kafka : PaymentRefunded; после разбора —\nи PaymentReviewResolved(refunded)
+  kafka ->> support : PaymentRefunded: заявка закрыта
+  kafka ->> payouts : PaymentRefunded с driverRef
+  payouts -> payouts : остаток водителя минус\nсумма возврата, один раз\nпо refundId платежа;\nбез driverRef убыток\nнесёт платформа
+  note right of payments : Повтор той же заявки читает журнал шлюза.\nВторого возврата нет. Отказ возврата\nвозвращает заявку в Support Service
+end
+
+group Двойное списание: автовозврат
+  payments -> payments : сверка с отчётом провайдера: лишнее\nсписание — отдельная строка учёта
+  payments ->> kafka : PaymentReviewRequired(double_charge, caseId, сумма)
+  kafka ->> support : правило автовозврата
+  support ->> kafka : RefundRequested(refundId = caseId, initiator=refund_rules)
+  kafka ->> payments : возврат по строке лишнего списания
+  payments ->> kafka : refund с providerReference лишнего списания
+  kafka ->> gateway : refund
+  gateway -> provider : refund
+  gateway ->> kafka : ProviderOperationCompleted(refund)
+  payments ->> kafka : PaymentRefunded, PaymentReviewResolved(refunded)
+  note right of payments : Предел исходного списания не тратится:\nзаявка пассажира по этой поездке\nпотом проходит как обычно
+end
+@enduml
