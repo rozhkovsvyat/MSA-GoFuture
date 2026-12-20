@@ -1,32 +1,55 @@
 @startuml
-left to right direction
-skinparam shadowing false
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
 skinparam defaultFontName Arial
-skinparam rectangleBorderColor #D93025
-actor "Passenger / driver" as user
-rectangle "GeoDNS / Global Traffic Manager\nlatency + jurisdiction policy" as gtm #FFF0F0
-rectangle "WAF\nTLS, bot, rate and schema policy" as waf #FFF0F0
-rectangle "Health probes\nedge + Kafka + critical path" as health #FFF0F0
-rectangle "RU-1 cell" as ru #FFF0F0
-rectangle "SEA-SG-1 cell" as sg #FFF0F0
-rectangle "SEA-ID-1 cell" as id #FFF0F0
-rectangle "LATAM-BR-1 cell" as br #FFF0F0
-user --> gtm : DNS/HTTPS
-health --> gtm : healthy/unhealthy
-health --> ru
-health --> sg
-health --> id
-health --> br
-gtm --> waf : nearest allowed cell
-waf --> ru
-waf --> sg
-waf --> id
-waf --> br
-note right of gtm
-Routing key: user location + tenant jurisdiction.
-Failover requires healthy probe and residency policy.
+skinparam dpi 110
+skinparam nodesep 30
+skinparam ranksep 60
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("system", $type="ячейка", $legendText="ячейка")
+title GoFuture — геомаршрутизация пользователя к ячейке (C2)
+
+Person(user, "Пассажир или водитель", "Токен с homeCellId; сессия поездки с tripCellId")
+
+Boundary(routing, "Общий слой маршрутизации без ПДн") {
+  Container(dnsA, "GeoDNS, провайдер A", "DNS, TTL 30 с", "Ближайшая здоровая ячейка по географии запроса")
+  Container(dnsB, "GeoDNS, провайдер B", "DNS, TTL 30 с", "Та же зона из Git")
+  Container(directory, "Каталог ячеек", "подписанный JSON за CDN", "Адреса, эпохи, ключи проверки токенов")
+  Container(probes, "Пробы здоровья", "три точки наблюдения", "Ячейка выводится из DNS по решению 2 из 3")
+}
+
+Boundary(cells, "Региональные ячейки: страна запроса → ячейка") {
+  System_Boundary(br, "LATAM-BR-1: AWS São Paulo") {
+    Container(brEdge, "WAF, ingress и политика юрисдикции", "AWS WAF, ingress", "Бразилия, Аргентина, Уругвай, Парагвай, Чили, Перу, Колумбия")
+  }
+  System_Boundary(sg, "SEA-SG-1: AWS Singapore") {
+    Container(sgEdge, "WAF, ingress и политика юрисдикции", "AWS WAF, ingress", "Сингапур, Малайзия, Таиланд, Филиппины")
+  }
+  System_Boundary(id, "SEA-ID-1: AWS Jakarta") {
+    Container(idEdge, "WAF, ingress и политика юрисдикции", "AWS WAF, ingress", "Индонезия")
+  }
+  System_Boundary(ru, "RU-1: Yandex Cloud ru-central1") {
+    Container(ruEdge, "WAF, ingress и политика юрисдикции", "Smart Web Security, ingress", "Россия")
+  }
+}
+
+Rel(user, dnsA, "Имя API", "DNS")
+Rel(user, dnsB, "Имя API", "DNS")
+Rel(user, directory, "Адрес резерва при cell_fenced", "HTTPS")
+Rel(probes, dnsA, "Здоровье ячеек", "API провайдера")
+Rel(probes, dnsB, "Здоровье ячеек", "API провайдера")
+Rel(dnsA, cells, "Адрес ячейки страны запроса")
+Rel(dnsB, cells, "Тот же ответ")
+Rel(user, cells, "Запрос в ячейку из ответа DNS", "HTTPS")
+
+note right of routing
+1. Новая сессия: GeoDNS выбирает ближайшую здоровую ячейку страны запроса.
+2. Ячейка сверяет homeCellId: своя — обычный путь, чужая — гостевой профиль по правилам страны-источника.
+3. Активная поездка закреплена за ячейкой поездки, даже если пользователь пересёк границу.
+4. При отказе ячейки приложение берёт адрес резерва и эпоху из каталога; TLS и WAF всегда в регионе ячейки.
 end note
-legend
-red border = To-Be addition
-endlegend
+SHOW_LEGEND()
 @enduml

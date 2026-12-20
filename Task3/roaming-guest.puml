@@ -1,0 +1,44 @@
+@startuml
+title Гость в другой стране, пересечение границы и возврат домой
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+actor "Пассажир\n(аккаунт в RU-1)" as user
+participant "GeoDNS и\nкаталог ячеек" as dns
+participant "LATAM-BR-1:\ningress и policy" as brEdge
+participant "LATAM-BR-1:\nBooking и Payments" as br
+participant "RU-1" as ru
+participant "SEA-SG-1" as sg
+
+user -> dns : Имя API из São Paulo
+dns --> user : адрес LATAM-BR-1
+user -> brEdge : Войти с токеном homeCellId=ru
+brEdge -> brEdge : homeCellId ≠ br → гостевой режим
+alt Правовая проверка России для передачи профиля пройдена
+  brEdge -> ru : Запрос минимального профиля гостя
+  ru --> brEdge : Профиль по механизму ст. 12 152-ФЗ, запись в аудит RU-1
+else Проверка не пройдена
+  brEdge --> user : Короткая регистрация гостя в LATAM-BR-1
+end
+user -> br : Котировка и заказ (HTTPS)
+br -> br : Поездка, ledger и гостевой профиль в LATAM-BR-1
+note right of br : Поездка закреплена за ячейкой\nпосадки до завершения
+
+== Пересечение границы внутри ячейки ==
+user -> sg : Поездка Сингапур → Джохор-Бару
+sg -> sg : Ячейка SEA-SG-1, countryCode=SG,\ndropoffCountryCode=MY
+note right of sg : Данные не покидают SEA-SG-1,\npolicy применяет правила обеих стран
+
+== Точка назначения в другой ячейке ==
+user -> sg : Котировка в город другой ячейки
+sg --> user : 422 cross_cell_destination
+
+== Возврат домой ==
+user -> dns : Имя API из Москвы
+dns --> user : адрес RU-1
+user -> ru : Работа с домашней ячейкой
+user -> brEdge : История бразильской поездки по своему токену
+brEdge --> user : История из LATAM-BR-1, копии в RU-1 нет
+br -> br : Гостевой профиль удаляется\nпо сроку из реестра\nправовых решений
+@enduml

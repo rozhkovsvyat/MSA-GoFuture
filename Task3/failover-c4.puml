@@ -1,35 +1,84 @@
 @startuml
-left to right direction
-skinparam shadowing false
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
 skinparam defaultFontName Arial
-skinparam rectangleBorderColor #D93025
-actor "Passenger / driver" as user
-rectangle "Global Edge\nGeoDNS + WAF" as edge #FFF0F0
-rectangle "Cell Router\nhealth policy" as router #FFF0F0
-rectangle "Primary cell\nBooking/Driver/Pricing/Payments" as primary #FFF0F0
-rectangle "Same-region AZs\nactive-active" as az #FFF0F0
-rectangle "Standby cell\napproved jurisdiction" as standby #FFF0F0
-rectangle "Kafka + Postgres\nlocal durable state" as state #FFF0F0
-rectangle "SRE control plane\nAlertmanager + runbook" as sre #FFF0F0
-rectangle "Integration services\nBank / Maps / Push" as integrations #FFF0F0
-cloud "External bank / maps / push" as ext #F5F5F5
-user --> edge
-edge --> router
-router --> primary : healthy route
-primary --> az : local quorum
-primary --> state
-primary --> integrations : Kafka commands
-integrations --> ext : REST/SOAP/API
-state --> standby : filtered async replication
-sre --> router : failover decision
-sre --> standby : promote warm cell
-router --> standby : after policy gate
-primary ..> sre : health + SLO
-note bottom
-Points of failure: edge, cell ingress, Kafka quorum, Postgres quorum,
-external provider. Detection and RTO/RPO are in failover-scenarios.md.
+skinparam dpi 110
+skinparam nodesep 45
+skinparam ranksep 55
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("system", $type="площадка", $legendText="площадка")
+AddElementTag("fail", $bgColor="#FDECEC", $fontColor="#8E0000", $borderColor="#C62828", $legendText="точка отказа; номер — строка таблицы сценариев")
+AddBoundaryTag("fail", $bgColor="#FFFFFF", $borderColor="#C62828", $fontColor="#C62828", $legendText="площадка — точка отказа")
+AddRelTag("fail", $lineColor="#C62828", $textColor="#8E0000", $legendText="связь — точка отказа")
+title GoFuture — переключение ячейки на тёплый резерв: точки отказа и fencing (C4, уровень контейнеров)
+
+Person(user, "Пассажир или водитель", "Приложение с копией каталога ячеек")
+
+Boundary(routing, "Общий слой маршрутизации без ПДн") {
+  Container(dnsA, "<font:Segoe UI Symbol><size:30>④</size></font> GeoDNS,\nпровайдер A", "DNS", "TTL записей ячейки 30 с; при отказе отвечает провайдер B", $tags="fail")
+  Container(dnsB, "GeoDNS, провайдер B", "DNS", "Та же зона из Git")
+  Container(directory, "Каталог ячеек", "подписанный JSON, два хранилища за CDN", "Адрес и эпоха каждой ячейки")
+  Container(probes, "Пробы и алерты", "Prometheus, Alertmanager на трёх площадках", "Synthetic trip из трёх точек, решение 2 из 3")
+}
+
+System_Boundary(backup, "Тёплый резерв ячейки") {
+  Container(bIngress, "WAF и ingress", "3 зоны", "Включается после promotion")
+  Container(bController, "Контроллер переключения", "сервис, по два экземпляра на площадке", "Кворум, истёкший lease, подтверждение SRE; отзывает учётные данные старой эпохи")
+  Container(bServices, "Сервисы и шлюзы", "контейнеры в Kubernetes, 50 % ёмкости", "До 100 % за 10 минут")
+  Container(bVoter, "etcd, участник 2", "etcd", "Кворум пары")
+  ContainerDb(bState, "Реплика PostgreSQL и Kafka", "standby cluster, MirrorMaker 2", "RPO ≤ 30 с; ACL только новой эпохи")
+}
+
+Person(oncall, "Дежурный SRE", "Подтверждает аварию региона")
+
+System_Boundary(primary, "<font:Segoe UI Symbol><size:30>②</size></font> Активная площадка ячейки (регион)", $tags="fail") {
+  Container(pIngress, "WAF и ingress", "3 зоны", "Без lease — 409 cell_fenced на запись")
+  Container(pAgent, "Агент ячейки", "сервис", "Продлевает lease каждые 5 с; без продления 15 с — режим без записи")
+  Container(pServices, "Сервисы и шлюзы", "контейнеры в Kubernetes", "lease перед внешним вызовом, cellEpoch в сообщениях")
+  Container(pVoter, "etcd, участник 1", "etcd", "Lease писателя и cellEpoch")
+  ContainerDb(pState, "<font:Segoe UI Symbol><size:30>①</size></font> PostgreSQL и Kafka", "Patroni и RF=3 по 3 зонам", "Отказ зоны: кворум держат две другие; cellEpoch в каждой записи", $tags="fail")
+}
+
+System_Boundary(witness, "<font:Segoe UI Symbol><size:30>⑤</size></font> Площадка-наблюдатель", $tags="fail") {
+  Container(wVoter, "etcd, участник 3", "etcd", "Без ПДн; для RU-1 в РФ")
+}
+
+Rel(user, dnsA, "Адрес ячейки", "DNS")
+Rel(user, dnsB, "Адрес ячейки", "DNS")
+Rel(user, directory, "При cell_fenced", "HTTPS")
+Rel(user, bIngress, "После promotion", "HTTPS")
+Rel(user, pIngress, "Поездка", "HTTPS")
+Rel(probes, pIngress, "Synthetic trip", "HTTPS")
+Rel(probes, oncall, "Page: регион недоступен")
+Rel_L(oncall, bController, "Подтверждение\nаварии", "HTTPS, MFA")
+Rel_U(bController, dnsA, "Запись ячейки → резерв")
+Rel_U(bController, dnsB, "Запись ячейки → резерв")
+Rel_U(bController, directory, "Новая эпоха и адрес")
+Rel_L(bController, bIngress, "Включение сразу\nпосле promotion;\nсверка ledger\nидёт следом")
+Rel(bController, bVoter, "CAS cellEpoch при кворуме", "gRPC")
+Rel(bController, bState, "Стоп MirrorMaker 2, promotion, ACL новой эпохи")
+Rel(bIngress, bServices, "Команды", "mTLS")
+Rel(bServices, bState, "Запись с новой cellEpoch")
+Rel_L(pAgent, pIngress, "Без lease: 409")
+Rel(pIngress, pServices, "Команды", "mTLS")
+Rel(pAgent, pServices, "Без lease: стоп внешних вызовов")
+Rel(pAgent, pVoter, "Продление lease", "gRPC")
+Rel(pAgent, pState, "Без lease: read-only")
+Rel(pServices, pState, "Запись с cellEpoch")
+Rel_L(pVoter, bVoter, "<font:Segoe UI Symbol><size:26>③</size></font> Raft", $tags="fail")
+Rel_L(pState, bState, "<font:Segoe UI Symbol><size:26>③</size></font> Сеть пары:\nWAL и разрешённые\nтопики, асинхронно", $tags="fail")
+Rel(pVoter, wVoter, "Raft")
+Rel(bVoter, wVoter, "Raft")
+
+note bottom of witness
+Отказ зоны не меняет маршрут: RPO 0.
+Потеря региона: RPO ≤ 30 с, RTO 5 минут (LATAM 60 с и 10 минут).
+Резерв получает эпоху не раньше чем через 30 с после последнего продления lease.
+Красная метка с номером <font:Segoe UI Symbol>①</font>…<font:Segoe UI Symbol>⑤</font> — точка отказа, номер совпадает
+с первой колонкой таблицы сценариев.
 end note
-legend
-red border = To-Be addition
-endlegend
+SHOW_LEGEND()
 @enduml
