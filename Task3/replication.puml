@@ -1,0 +1,75 @@
+@startuml
+!include <C4/C4_Deployment>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+skinparam nodesep 30
+skinparam ranksep 60
+skinparam wrapWidth 520
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("node", $legendText="площадка развёртывания")
+title GoFuture — репликация данных: зоны внутри ячейки и отдельные тёплые резервы (C4, развёртывание)
+
+Deployment_Node(ru, "RU-1", "Yandex Cloud ru-central1, Россия, 3 зоны") {
+  ContainerDb(ruDb, "PostgreSQL ячейки", "основная и синхронные реплики в двух других зонах", "ПДн, ledger; cellEpoch ru")
+  ContainerQueue(ruKafka, "Kafka ячейки", "RF=3 по зонам", "Доменные события")
+}
+Deployment_Node(ruDr, "RU-1-DR", "второй российский провайдер, Россия") {
+  ContainerDb(ruDrDb, "Реплика PostgreSQL", "standby cluster, асинхронно", "Все категории; 50 % ёмкости; запись только с новой эпохой")
+  ContainerQueue(ruDrKafka, "Kafka резерва", "MirrorMaker 2, потребители остановлены", "Разрешённые топики и replay")
+}
+Deployment_Node(id, "SEA-ID-1", "AWS ap-southeast-3 Jakarta, 3 зоны") {
+  ContainerDb(idDb, "PostgreSQL ячейки", "основная и синхронные реплики в двух других зонах", "ПДн, ledger; cellEpoch id")
+  ContainerQueue(idKafka, "Kafka ячейки", "RF=3 по зонам", "Доменные события")
+}
+Deployment_Node(idDr, "SEA-ID-DR", "AWS ap-southeast-1, отдельный аккаунт") {
+  ContainerDb(idDrDb, "Реплика PostgreSQL", "standby cluster, асинхронно", "После правовой проверки: ПДн и ledger, ключ в HSM Индонезии; 50 % ёмкости")
+  ContainerQueue(idDrKafka, "Kafka резерва", "MirrorMaker 2", "Только разрешённые топики")
+}
+Deployment_Node(sg, "SEA-SG-1", "AWS ap-southeast-1 Singapore, 3 зоны") {
+  ContainerDb(sgDb, "PostgreSQL ячейки", "основная и синхронные реплики в двух других зонах", "ПДн SG, MY, TH, PH; ledger; cellEpoch sg")
+  ContainerQueue(sgKafka, "Kafka ячейки", "RF=3 по зонам", "Доменные события")
+}
+Deployment_Node(sgDr, "SEA-SG-DR", "AWS ap-southeast-3, отдельный аккаунт") {
+  ContainerDb(sgDrDb, "Реплика PostgreSQL", "standby cluster, асинхронно", "После правовой проверки стран узла; ключи в странах-источниках; 50 % ёмкости")
+  ContainerQueue(sgDrKafka, "Kafka резерва", "MirrorMaker 2", "Только разрешённые топики")
+}
+Deployment_Node(br, "LATAM-BR-1", "AWS sa-east-1 São Paulo, 3 зоны") {
+  ContainerDb(brDb, "PostgreSQL ячейки", "основная и синхронные реплики в двух других зонах", "ПДн семи стран; ledger; cellEpoch br")
+  ContainerQueue(brKafka, "Kafka ячейки", "RF=3 по зонам", "Доменные события")
+}
+Deployment_Node(brDr, "LATAM-BR-DR", "AWS eu-west-1, Ирландия (ЕС)") {
+  ContainerDb(brDrDb, "Реплика PostgreSQL", "standby cluster, асинхронно", "После правовой проверки: данные стран, прошедших проверку; 50 % ёмкости")
+  ContainerQueue(brDrKafka, "Kafka резерва", "MirrorMaker 2", "Только разрешённые топики")
+}
+Deployment_Node(shared, "Общий слой без ПДн", "две площадки, кворум управления у каждой пары") {
+  ContainerQueue(exchange, "Обменник сводной аналитики", "Kafka в 3 зонах, квоты по ячейкам", "Агрегаты без ПДн; при отказе ячейки копят 7 дней")
+  Container(sharedData, "Тарифы и каталог партнёров", "compacted-топики", "Общие данные без ПДн")
+}
+
+Rel(ruDb, ruDrDb, "WAL асинхронно, RPO ≤ 30 с; только РФ")
+Rel(ruKafka, ruDrKafka, "MirrorMaker 2, все разрешённые топики")
+Rel(idDb, idDrDb, "WAL асинхронно, RPO ≤ 30 с; после правовой проверки")
+Rel(idKafka, idDrKafka, "MirrorMaker 2 по политике юрисдикции")
+Rel(sgDb, sgDrDb, "WAL асинхронно, RPO ≤ 30 с; после правовой проверки")
+Rel(sgKafka, sgDrKafka, "MirrorMaker 2 по политике юрисдикции")
+Rel(brDb, brDrDb, "WAL асинхронно, RPO ≤ 60 с; после правовой проверки")
+Rel(brKafka, brDrKafka, "MirrorMaker 2 по политике юрисдикции")
+
+Lay_R(ru, id)
+Lay_D(ruDrDb, sgDb)
+Lay_D(idDrDb, brDb)
+Lay_D(sgDrDb, exchange)
+Lay_D(brDrDb, sharedData)
+
+note bottom of shared
+Общий слой связан с каждой из четырёх ячеек одинаково:
+• Kafka ячейки → обменник: analytics-aggregate~__v1~__event, MirrorMaker 2;
+• тарифы и каталог партнёров → Kafka ячейки: tariff~__v1~__snapshot.
+Внутри ячейки репликация по трём зонам синхронная: RPO 0.
+Promotion резерва — только после fencing бывшей площадки
+и новой cellEpoch; сверка ledger идёт после включения входа.
+end note
+SHOW_LEGEND()
+@enduml

@@ -1,0 +1,114 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 100
+skinparam nodesep 25
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа контейнеров")
+AddBoundaryTag("cell", $bgColor="#FFFFFF", $fontColor="#000000", $borderColor="#444444", $legendText="граница системы: региональная ячейка GoFuture, у каждого сервиса своя БД PostgreSQL")
+AddElementTag("compat", $bgColor="#2E8B7A", $fontColor="#FFFFFF", $borderColor="#1F6B5D", $legendText="механизм обратной совместимости, удаляется после последнего v1-клиента")
+AddElementTag("retiring", $bgColor="#8FA8C8", $fontColor="#FFFFFF", $borderColor="#5D7EA7", $legendText="выводимая часть системы")
+title GoFuture — контейнеры To-Be и обратная совместимость (C4, уровень контейнеров)
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(manager, "Корпоративный менеджер")
+Person(operator, "Оператор поддержки")
+Person(accountant, "Бухгалтер", "Контролирует выплаты водителям")
+
+Boundary(platform, "", $tags="cell") {
+  Container(passengerApp, "Приложение пассажира", "iOS, Android")
+  Container(driverApp, "Приложение водителя", "iOS, Android")
+  Container(corpPortal, "Корпоративный портал", "Web", "Поездки сотрудников, отчёты, корпоративный API")
+  Container(backoffice, "Бэк-офис-портал", "Web", "Заявки поддержки; выплаты и сверка для бухгалтера")
+
+  Container(idp, "Identity Provider", "OIDC, MFA", "Учётные записи, федерация с IdP партнёров")
+  Container(gateway, "API Gateway", "Kubernetes ingress", "TLS, OIDC, лимиты, выбор ячейки")
+  Container(facade, "Version Facade", "HTTP API", "Маршрут v1/v2, формат ответа старым клиентам", $tags="compat")
+  Container(acl, "Anti-Corruption Layer", "HTTP API, обработчик Kafka", "Старые DTO → команды v2; ответы v1 из событий", $tags="compat")
+  Container(legacy, "Оставшийся монолит", "Django", "Ещё не выделенные функции; outbox и слушатель Kafka", $tags="retiring")
+
+  Boundary(trip, "Поездка") {
+    Container(booking, "Booking", "HTTP API, Kafka", "Жизненный цикл поездки")
+    Container(driverSvc, "Driver", "HTTP API, WebSocket, Kafka", "Назначение, доступность, геопозиция")
+    Container(pricing, "Pricing", "HTTP API, Kafka", "Котировки, динамическая цена")
+    Container(geo, "Geography", "HTTP API, Kafka", "Зоны и геоиндексы")
+    Container(fraud, "Fraud", "обработчик Kafka", "Решения по риску")
+  }
+
+  Boundary(money, "Деньги, поддержка, партнёры") {
+    Container(payments, "Payments", "обработчик Kafka", "Машина состояний платежа, ledger")
+    Container(payouts, "Payouts", "обработчик Kafka, HTTP API", "Начисления и выплаты водителям")
+    Container(support, "Support Service", "HTTP API, Kafka", "Заявки на возврат, правило автовозврата")
+    Container(notify, "Notification", "обработчик Kafka", "Шаблоны и статус уведомлений")
+    Container(tenantReg, "Tenant Registry", "HTTP API, Kafka", "Партнёры, договор, ячейка, политики; подключение партнёров — C2 Task5")
+  }
+
+  ContainerQueue(kafka, "Kafka ячейки", "Kafka, Schema Registry", "События и команды; ключ — aggregateId")
+
+  Boundary(integrations, "Интеграции — единственные клиенты внешних API") {
+    Container(bankInt, "Bank Integration", "обработчик Kafka", "По одному экземпляру на платёжную систему и банк выплат")
+    Container(mapsInt, "Maps Integration", "обработчик Kafka, HTTP API", "Ключи, квоты, провайдеры; подсказки адресов из своей read-model")
+    Container(pushInt, "Notification Integration", "обработчик Kafka", "Клиент push-провайдеров")
+  }
+  Container(analytics, "Data Platform (Analytics)", "Flink, Spark, ClickHouse, DataLens", "Витрины, признаки ML, обменник агрегатов (задание 4)")
+}
+
+System_Ext(bankApi, "Банки и платёжные системы", "Локальные API")
+System_Ext(mapsApi, "Картографические провайдеры", "Геокодирование, маршруты")
+System_Ext(pushApi, "Push-провайдеры", "FCM, APNs, Huawei Push Kit")
+
+Rel(passenger, passengerApp, "Заказ и поездка")
+Rel(driver, driverApp, "Смена и поездка")
+Rel(manager, corpPortal, "Поездки сотрудников")
+Rel(operator, backoffice, "Заявки")
+Rel(accountant, backoffice, "Выплаты и сверка")
+Rel(passengerApp, gateway, "API", "HTTPS")
+Rel(driverApp, gateway, "API", "HTTPS, WebSocket")
+Rel(corpPortal, gateway, "API", "HTTPS")
+Rel(backoffice, gateway, "API", "HTTPS")
+Rel_R(gateway, idp, "Вход", "OIDC")
+Rel(gateway, facade, "Клиенты v1", "HTTPS")
+Rel(facade, acl, "Старые DTO")
+Rel(acl, legacy, "Невынесенные операции")
+Rel_L(acl, trip, "Переведённые команды v2", "HTTPS")
+Rel(gateway, trip, "Команды v2", "HTTPS")
+Rel(gateway, money, "Заявки, выплаты, политика партнёра", "HTTPS")
+BiRel(legacy, kafka, "Шаги саги до выделения владельца", "outbox, Kafka")
+BiRel(trip, kafka, "события", "outbox")
+BiRel(money, kafka, "события и команды", "outbox")
+BiRel(kafka, integrations, "команды и результаты")
+Rel_U(analytics, kafka, "читает события")
+Rel(bankInt, bankApi, "Единственный вызов")
+Rel(mapsInt, mapsApi, "Единственный вызов")
+Rel(pushInt, pushApi, "Единственный вызов")
+
+Lay_R(passengerApp, driverApp)
+Lay_R(driverApp, corpPortal)
+Lay_R(corpPortal, backoffice)
+Lay_D(gateway, facade)
+Lay_D(facade, acl)
+Lay_D(acl, legacy)
+Lay_R(booking, driverSvc)
+Lay_R(driverSvc, pricing)
+Lay_D(booking, geo)
+Lay_R(geo, fraud)
+Lay_R(payments, payouts)
+Lay_R(payouts, support)
+Lay_D(payments, notify)
+Lay_R(notify, tenantReg)
+Lay_R(pricing, payments)
+Lay_R(facade, booking)
+Lay_D(fraud, kafka)
+Lay_D(notify, kafka)
+Lay_R(bankInt, mapsInt)
+Lay_R(mapsInt, pushInt)
+Lay_R(pushInt, analytics)
+
+SHOW_LEGEND()
+@enduml

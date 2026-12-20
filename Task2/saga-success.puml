@@ -1,0 +1,53 @@
+@startuml
+title Поездка: основной путь (заморозка параллельно с поиском водителя, списание после поездки)
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+actor "Пассажир" as passenger
+participant "Pricing" as pricing
+participant "Booking" as booking
+queue "Kafka ячейки" as kafka
+participant "Fraud" as fraud
+participant "Driver" as driver
+participant "Payments" as payments
+participant "Шлюз платёжной\nсистемы" as gateway
+participant "Payouts" as payouts
+
+note across : Команды пользователя идут по HTTPS в API сервиса-владельца, дальше сервисы обмениваются только событиями через Kafka. Внешний API платёжной системы вызывает только шлюз.
+
+passenger -> pricing : Запросить цену (HTTPS)
+pricing ->> kafka : MapSearchRequested(purpose=quote)
+kafka ->> pricing : MapSearchCompleted (маршрут)
+pricing -> passenger : quoteId и подписанный quoteToken
+passenger -> booking : Создать заказ с quoteToken (HTTPS)
+booking -> booking : Проверить срок котировки,\nзаказ PENDING, outbox
+booking ->> kafka : BookingCreated
+par Параллельно от BookingCreated
+  kafka ->> fraud : BookingCreated
+  fraud ->> kafka : FraudCheckPassed
+else
+  kafka ->> driver : BookingCreated
+  driver ->> kafka : DriverAssigned
+else
+  kafka ->> payments : BookingCreated
+  payments ->> kafka : ProviderOperationRequested(hold)
+  kafka ->> gateway : hold, idempotencyKey, executeBefore
+  gateway -> gateway : Журнал CALL_STARTED,\nвызов провайдера
+  gateway ->> kafka : ProviderOperationCompleted(hold)
+  kafka ->> payments : результат hold
+  payments ->> kafka : PaymentHeld
+end
+kafka ->> booking : FraudCheckPassed, DriverAssigned, PaymentHeld
+booking ->> kafka : BookingConfirmed
+booking ->> kafka : TripStarted
+booking ->> kafka : TripCompleted (итоговая сумма, driverRef)
+kafka ->> payouts : TripCompleted
+payouts -> payouts : Начисление водителю сразу,\nключ tripId; выплата банку\nпакетом раз в сутки (ADR-011)
+kafka ->> payments : TripCompleted
+payments ->> kafka : ProviderOperationRequested(capture)
+kafka ->> gateway : capture на итоговую сумму
+gateway ->> kafka : ProviderOperationCompleted(capture)
+kafka ->> payments : результат capture
+payments ->> kafka : PaymentCaptured
+@enduml

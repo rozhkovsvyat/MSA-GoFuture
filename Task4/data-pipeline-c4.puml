@@ -1,0 +1,66 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+skinparam nodesep 30
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("system", $type="ячейка", $legendText="ячейка")
+title GoFuture — конвейер данных от сервисов к ML и BI (C4, уровень контейнеров)
+
+Person(analyst, "Аналитик или партнёр", "Дашборды своей ячейки и своего tenant")
+
+System_Boundary(cell, "Региональная ячейка") {
+  Boundary(sources, "Доменные сервисы") {
+    Container(producers, "Booking, Payments, Payouts, Geography, Notification", "сервисы, outbox", "Публикуют доменные события после commit")
+    Container(pricing, "Pricing", "сервис", "Надбавка по свежему окну спроса; модель прогноза спроса")
+    Container(driverSvc, "Driver", "сервис", "Назначение с учётом горячих зон")
+    Container(fraud, "Fraud", "сервис", "Решения по риску; модель риска")
+  }
+  Container(relay, "Outbox relay", "Debezium", "Публикация после commit")
+  ContainerQueue(kafka, "Kafka ячейки", "Kafka, Schema Registry", "Версионированные события, окно спроса и карантин качества")
+  Container(quality, "Контроль качества", "Flink", "Схема, класс ПДн, диапазоны, карантин, lineage")
+  Container(flink, "Flink", "Flink streaming", "Окна спроса и предложения по зонам, агрегаты города")
+  ContainerDb(lake, "Озеро данных", "объектное хранилище, Iceberg", "Неизменяемые снимки с watermark")
+  Container(spark, "Spark", "Spark batch", "Backfill, признаки и обучение")
+  ContainerDb(featureStore, "Хранилище признаков", "Feast, офлайн-часть в озере", "Версии признаков для обучения и воспроизводимости")
+  Container(registry, "Реестр моделей", "MLflow", "Версии моделей, shadow и выкатка по ячейке")
+  ContainerDb(clickhouse, "ClickHouse", "витрины, row policy", "Агрегаты без сырых ПДн")
+  Container(bi, "DataLens", "BI", "Дашборды по ячейке и tenant")
+}
+System_Ext(exchange, "Обменник сводной аналитики", "Kafka в общем слое, только агрегаты без ПДн")
+
+Rel(producers, relay, "Событие в транзакции", "outbox")
+Rel(pricing, relay, "FareQuoted, SurgeChanged", "outbox")
+Rel(driverSvc, relay, "Назначения и геопозиция", "outbox")
+Rel(fraud, relay, "Решения по риску", "outbox")
+Rel(relay, kafka, "Публикация", "Kafka")
+Rel_U(quality, kafka, "Читает все события", "Kafka")
+Rel_U(quality, kafka, "Отклонённое в карантин", "quality__v1__event")
+Rel(quality, flink, "Валидный поток")
+Rel(quality, lake, "Валидные неизменяемые данные")
+Rel_U(flink, kafka, "ZoneDemandSupplyUpdated, CityAggregateUpdated", "Kafka: demand-supply__v1__event, analytics-aggregate__v1__event")
+Rel(pricing, kafka, "Читает\nокно\nспроса", "Kafka")
+Rel(driverSvc, kafka, "Читает\nокно\nспроса", "Kafka")
+Rel_R(kafka, exchange, "Агрегаты без ПДн", "MirrorMaker 2: analytics-aggregate__v1__event")
+Rel(flink, clickhouse, "Оконные агрегаты")
+Rel(lake, spark, "Датасет и watermark")
+Rel(spark, featureStore, "Версии признаков")
+Rel_U(spark, registry, "Кандидаты моделей прогноза спроса и риска")
+Rel(spark, clickhouse, "Пакетные витрины")
+Rel(pricing, registry, "Загружает утверждённую модель прогноза спроса", "HTTPS, артефакт")
+Rel(fraud, registry, "Загружает утверждённую модель риска", "HTTPS, артефакт")
+Rel(clickhouse, bi, "Витрины с row policy")
+Rel(analyst, bi, "Дашборды", "HTTPS, SSO")
+
+note bottom of exchange
+Flink не вызывает доменные сервисы: результат идёт в Kafka, сервисы читают его своими группами.
+Сырые ПДн обрабатываются только в ячейке. Обменник принимает агрегаты, строки меньше 20 поездок не публикуются.
+end note
+SHOW_LEGEND()
+@enduml

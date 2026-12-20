@@ -1,0 +1,122 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 100
+skinparam nodesep 25
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа контейнеров")
+AddBoundaryTag("cell", $bgColor="#FFFFFF", $fontColor="#000000", $borderColor="#444444", $legendText="граница системы: региональная ячейка GoFuture")
+title GoFuture — C2 To-Be с защитой периметра и сервисов (C4, уровень контейнеров; доработка C2 Task1)
+UpdateElementStyle("container", $bgColor="#E6E6E6", $fontColor="#555555", $borderColor="#B0B0B0", $legendText="контейнер C2 Task1; связи между ними не повторяются")
+AddElementTag("added", $bgColor="#FDECEC", $fontColor="#8E0000", $borderColor="#C62828", $legendText="добавлено в Task3")
+AddRelTag("added", $lineColor="#C62828", $textColor="#8E0000", $legendText="связь защиты, добавлена в Task3")
+
+Person(passenger, "Пассажир")
+Person(driver, "Водитель")
+Person(manager, "Корпоративный менеджер")
+Person(operator, "Оператор поддержки")
+Person(accountant, "Бухгалтер")
+
+Boundary(platform, "", $tags="cell") {
+  Boundary(clients, "Клиенты") {
+    Container(passengerApp, "Приложение пассажира", "iOS, Android")
+    Container(driverApp, "Приложение водителя", "iOS, Android")
+    Container(corpPortal, "Корпоративный портал", "Web")
+    Container(backoffice, "Бэк-офис-портал", "Web")
+  }
+
+  Boundary(perimeter, "Периметр ячейки") {
+    Container(waf, "WAF и защита от DDoS", "Managed WAF региона", "TLS, правила OWASP, боты, лимиты по клиенту и партнёру", $tags="added")
+    Container(ingressFw, "Межсетевой экран входа", "NGFW, security groups", "Внешний трафик только от WAF к API Gateway", $tags="added")
+    ContainerDb(audit, "Неизменяемый аудит", "WORM-хранилище", "Доступ к ПДн, break-glass, блокировки WAF", $tags="added")
+  }
+
+  Boundary(cell, "Сервисы ячейки") {
+    Container(idp, "Identity Provider", "OIDC, MFA")
+    Container(gateway, "API Gateway", "Kubernetes ingress")
+    Container(facade, "Version Facade", "HTTP API")
+    Container(acl, "Anti-Corruption Layer", "HTTP API, обработчик Kafka")
+    Container(legacy, "Оставшийся монолит", "Django")
+    Boundary(trip, "Поездка") {
+      Container(booking, "Booking", "HTTP API, Kafka")
+      Container(driverSvc, "Driver", "HTTP API, WebSocket, Kafka")
+      Container(pricing, "Pricing", "HTTP API, Kafka")
+      Container(geo, "Geography", "HTTP API, Kafka")
+      Container(fraud, "Fraud", "обработчик Kafka")
+    }
+    Boundary(money, "Деньги, поддержка, партнёры") {
+      Container(payments, "Payments", "обработчик Kafka")
+      Container(payouts, "Payouts", "обработчик Kafka, HTTP API")
+      Container(support, "Support Service", "HTTP API, Kafka")
+      Container(notify, "Notification", "обработчик Kafka")
+      Container(tenantReg, "Tenant Registry", "HTTP API, Kafka")
+    }
+    ContainerQueue(kafka, "Kafka ячейки", "Kafka, Schema Registry")
+    Boundary(integrations, "Интеграции — единственные клиенты внешних API") {
+      Container(bankInt, "Bank Integration", "обработчик Kafka, по экземпляру на систему")
+      Container(mapsInt, "Maps Integration", "обработчик Kafka, HTTP API")
+      Container(pushInt, "Notification Integration", "обработчик Kafka")
+    }
+    Container(analytics, "Data Platform (Analytics)", "Flink, Spark, ClickHouse, DataLens")
+  }
+
+  Boundary(serviceSecurity, "Защита сервисов") {
+    Container(mesh, "Идентичность сервисов и mTLS", "SPIFFE/SPIRE, service mesh", "Сертификаты и политики сервис-сервис для всех контейнеров ячейки", $tags="added")
+    Container(secrets, "Хранилище секретов и KMS", "Vault, KMS ячейки", "Ключи провайдеров, ротация, короткоживущие токены", $tags="added")
+  }
+  Container(egressFw, "Egress-шлюз", "NGFW, allow-list доменов", "Выход наружу только у интеграционных сервисов", $tags="added")
+}
+
+System_Ext(bankApi, "Банки и платёжные системы", "Локальные API")
+System_Ext(mapsApi, "Картографические провайдеры", "Геокодирование, маршруты")
+System_Ext(pushApi, "Push-провайдеры", "FCM, APNs, Huawei Push Kit")
+
+Rel(passenger, passengerApp, "")
+Rel(driver, driverApp, "")
+Rel(manager, corpPortal, "")
+Rel(operator, backoffice, "")
+Rel(accountant, backoffice, "")
+Rel(clients, waf, "Весь внешний трафик", "HTTPS", $tags="added")
+Rel(waf, ingressFw, "Проверенный трафик", "HTTPS", $tags="added")
+Rel(ingressFw, gateway, "Разрешённый вход", "HTTPS", $tags="added")
+Rel(waf, audit, "Блокировки и атаки", $tags="added")
+Rel_U(gateway, audit, "Доступ к ПДн, отказы политики", $tags="added")
+Rel_U(mesh, cell, "mTLS и политики сервис-сервис", "SPIFFE", $tags="added")
+Rel_U(secrets, integrations, "Ключи провайдеров, ротация", "KMS", $tags="added")
+Rel(integrations, egressFw, "Единственный выход наружу", "mTLS", $tags="added")
+Rel(egressFw, bankApi, "Разрешённый домен", $tags="added")
+Rel(egressFw, mapsApi, "Разрешённый домен", $tags="added")
+Rel(egressFw, pushApi, "Разрешённый домен", $tags="added")
+
+Lay_R(passengerApp, driverApp)
+Lay_R(driverApp, corpPortal)
+Lay_R(corpPortal, backoffice)
+Lay_R(waf, audit)
+Lay_R(gateway, idp)
+Lay_D(gateway, facade)
+Lay_D(facade, acl)
+Lay_D(acl, legacy)
+Lay_R(booking, driverSvc)
+Lay_R(driverSvc, pricing)
+Lay_D(booking, geo)
+Lay_R(geo, fraud)
+Lay_R(payments, payouts)
+Lay_R(payouts, support)
+Lay_D(payments, notify)
+Lay_R(notify, tenantReg)
+Lay_R(pricing, payments)
+Lay_R(facade, booking)
+Lay_D(fraud, kafka)
+Lay_D(notify, kafka)
+Lay_D(kafka, mapsInt)
+Lay_R(bankInt, mapsInt)
+Lay_R(mapsInt, pushInt)
+Lay_R(pushInt, analytics)
+Lay_R(mesh, secrets)
+
+SHOW_LEGEND()
+@enduml

@@ -1,0 +1,37 @@
+@startuml
+title Активная поездка при потере региона ячейки
+skinparam defaultFontName Arial
+skinparam dpi 110
+autonumber
+
+actor "Приложение\nводителя" as driverApp
+participant "SEA-ID-1\n(эпоха 7)" as primary
+participant "Контроллер\nпереключения" as ctl
+participant "etcd пары\n(кворум 2 из 3)" as etcd
+participant "Каталог ячеек\nи DNS" as dir
+participant "SEA-ID-DR\n(эпоха 8)" as backup
+participant "Шлюз платёжной\nсистемы" as gateway
+
+driverApp -> primary : Поездка идёт, геопозиция
+primary -[#red]x driverApp : Регион недоступен
+driverApp -> driverApp : Локальный режим: счётчик поездки,\nбуфер геопозиции
+primary -[#red]x etcd : Lease не продлевается
+note over primary : Через 15 с без lease бывшая площадка\nсама переходит в режим без записи
+ctl -> etcd : Кворум без SEA-ID-1, прошло 30 с после\nпоследнего продления: CAS эпохи 7 → 8
+ctl -> backup : Стоп MirrorMaker 2, promotion, токены эпохи 8
+ctl -> dir : Адрес резерва и эпоха 8, вход включён
+driverApp -> dir : Обновить каталог после ошибки связи
+driverApp -> backup : tripId, aggregateVersion, накопленные переходы
+backup -> backup : Применить переходы по ключам идемпотентности
+driverApp -> backup : TripCompleted
+note over backup : Реплика Payments отстала: платёж ещё AUTHORIZING.\nЗавершение запоминается, capture ждёт hold
+ctl -> backup : Сверка ledger: операции окна RPO
+backup -> gateway : status по ключу pay-<tripId>:hold
+gateway --> backup : hold подтверждён провайдером
+backup -> gateway : capture сразу после подтверждения (заказ эпохи 7)
+gateway -> gateway : Ключ capture неизвестен журналу резерва:\nсначала status → NOT_FOUND, затем вызов
+gateway --> backup : capture исполнен, один эффект у провайдера
+== Возврат связи с бывшей площадкой ==
+primary -> backup : Запись эпохи 7
+backup --> primary : Отклонено, запись уходит в сверку
+@enduml

@@ -1,0 +1,49 @@
+@startuml
+!include <C4/C4_Context>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+skinparam ranksep 110
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("system", $legendText="система")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="граница системы GoFuture: новые сервисы и выводимый монолит")
+AddElementTag("retiring", $bgColor="#8FA8C8", $fontColor="#FFFFFF", $borderColor="#5D7EA7", $legendText="выводимая часть системы")
+title GoFuture — контекст системы (C4, уровень C1)
+
+Person(partnerAdmin, "Администратор партнёра", "Таксопарк или сервис со своими данными, пользователями, договором и расчётами")
+Person(passenger, "Пассажир", "Создаёт поездку и получает цену, статусы и уведомления")
+Person(driver, "Водитель", "Передаёт доступность и геопозицию, принимает поездку")
+Person(admin, "Оператор поддержки", "Разбирает спорные поездки по заявке")
+Person(manager, "Корпоративный менеджер", "Заказывает поездки и получает отчёты")
+Person(accountant, "Бухгалтер", "Контролирует выплаты водителям")
+System_Ext(apiClient, "API-клиент", "Банк или e-commerce без собственного сервиса и клиентов")
+
+Boundary(company, "") {
+  System(gofuture, "GoFuture To-Be", "Четыре региональные ячейки: Booking, Driver, Pricing, Geography, Fraud, Payments, Payouts, Support, Notification, Tenant Registry, интеграционные сервисы и Data Platform")
+  System(legacy, "Оставшийся Django-монолит", "Ещё не выделенные функции и Celery/RabbitMQ; выводится по этапам миграции", $tags="retiring")
+}
+
+System_Ext(partnerIdp, "IdP партнёра", "Корпоративный вход партнёра; учётные записи GoFuture живут в ячейках")
+System_Ext(bank, "Банковские и платёжные системы", "Локальные внешние API")
+System_Ext(maps, "Картографические системы", "Локальные API геокодирования и маршрутов")
+System_Ext(push, "Push-провайдеры", "FCM, APNs, Huawei Push Kit")
+System_Ext(governance, "Регуляторный контур", "Политики хранения, DSAR и аудит")
+
+Rel(passenger, gofuture, "Заказ, цена, статус")
+Rel(driver, gofuture, "Доступность, поездка, геопозиция")
+Rel(manager, gofuture, "Корпоративный API")
+Rel(admin, gofuture, "Заявки поддержки")
+Rel_L(accountant, gofuture, "Сверка выплат через бэк-офис")
+Rel(partnerAdmin, gofuture, "Подключение, роли, расчёты", "HTTPS")
+Rel_U(apiClient, gofuture, "Публичный API", "HTTPS")
+BiRel_R(legacy, gofuture, "Старые версии API,\nшаги саги")
+Rel(gofuture, partnerIdp, "Федерация входа", "SAML/OIDC")
+Rel(gofuture, bank, "Только через Bank Integration", "REST/SOAP/API")
+Rel(gofuture, maps, "Только через Maps Integration", "REST/API")
+Rel(gofuture, push, "Только через Notification Integration", "provider API")
+Rel(gofuture, governance, "Аудит и политики")
+
+SHOW_LEGEND()
+@enduml

@@ -1,0 +1,91 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName Arial
+skinparam dpi 110
+skinparam nodesep 30
+skinparam ranksep 50
+UpdateLegendTitle("Обозначения")
+UpdateElementStyle("person", $legendText="человек")
+UpdateElementStyle("container", $legendText="контейнер")
+UpdateElementStyle("external_system", $legendText="внешняя система")
+UpdateBoundaryStyle($legendText="группа")
+UpdateBoundaryStyle("system", $type="ячейка", $legendText="ячейка")
+title GoFuture — событийная платформа региональной ячейки (C4, уровень контейнеров)
+
+Person(client, "Клиент", "Пассажир, водитель или партнёр")
+System_Ext(maps, "Картографические провайдеры", "Маршруты и геокодирование")
+System_Ext(push, "Push-провайдеры", "FCM, APNs, Huawei Push Kit")
+System_Ext(bank, "Банки и платёжные системы", "REST/SOAP/API")
+System_Boundary(cell, "GoFuture: региональная ячейка") {
+  Container(edge, "API Gateway", "Kubernetes ingress", "OIDC, tenant context, лимиты")
+  Boundary(domainZone, "Доменные сервисы со своими БД, inbox и outbox") {
+    Container(booking, "Booking", "", "Поездка и статус заказа")
+    Container(driver, "Driver", "", "Назначение и геопозиция")
+    Container(pricing, "Pricing", "", "Котировки и надбавка")
+    Container(payments, "Payments", "", "Локальная машина состояний")
+    Container(others, "Fraud, Geography, Payouts, Support, Notification", "", "Группа сервисов, раскрыта в C2 Task1")
+  }
+  Boundary(integrations, "Интеграционные сервисы") {
+    Container(mapsInt, "Maps Integration", "HTTP API, обработчик Kafka", "Ключи, квоты, провайдеры, прокси тайлов и Maps Query API")
+    Container(pushInt, "Notification Integration", "обработчик Kafka", "FCM, APNs, Huawei Push Kit")
+    Container(bankInt, "Bank Integration", "обработчик Kafka", "По одному шлюзу на платёжную систему и банк выплат")
+    ContainerDb(mapsRead, "Maps read-model", "PostgreSQL/PostGIS", "AddressSearchProjection")
+  }
+  Container(relay, "Outbox relay", "Debezium", "Публикация после commit")
+  ContainerQueue(kafka, "Kafka ячейки", "Kafka RF=3, Schema Registry", "Команды и события; ключ aggregateId")
+  Boundary(observability, "Наблюдаемость") {
+    Container(tracing, "OpenTelemetry Collector и Jaeger", "OTel, Jaeger", "Трассы через HTTP и Kafka")
+    Container(grafana, "Grafana", "Grafana", "Панели SLO, lag и DLQ")
+    Container(exporters, "Экспортёры", "Kafka Exporter, PostgreSQL Exporter", "lag, ISR, метрики PostgreSQL")
+    Container(loki, "Loki", "Loki", "Структурированные логи")
+    Container(prometheus, "Prometheus и Alertmanager", "Prometheus", "SLO, burn rate, пейджинг")
+  }
+  Boundary(stream, "                  Потоковая и пакетная обработка") {
+    Container(flink, "Flink", "Flink streaming", "Контроль качества, окна спроса и предложения")
+    ContainerDb(clickhouse, "ClickHouse", "витрины", "Агрегаты без ПДн")
+    ContainerDb(lake, "Озеро данных", "объектное хранилище, Iceberg", "Валидные события после контроля качества")
+    Container(spark, "Spark", "Spark batch", "История и обучение моделей")
+  }
+}
+
+Rel(client, edge, "Команды и чтения", "HTTPS")
+Rel(edge, booking, "Команда в API владельца", "HTTPS")
+Rel(edge, driver, "Доступность и геопозиция водителя", "HTTPS, WebSocket")
+Rel(edge, pricing, "Котировка", "HTTPS")
+Rel(edge, mapsInt, "Подсказки из read-model", "HTTPS")
+Rel(domainZone, relay, "outbox")
+Rel(domainZone, kafka, "Читают события своими группами", "Kafka")
+Rel(domainZone, observability, "метрики, логи, трассы", "OTel SDK")
+Rel(relay, kafka, "Публикация после commit", "Kafka")
+Rel_L(mapsInt, maps, "Единственный внешний вызов                ", "REST/API")
+Rel_U(mapsInt, mapsRead, "Обновляет и читает", "SQL")
+Rel(mapsInt, kafka, "Читает maps__v1__command", "Kafka")
+Rel_L(pushInt, push, "Единственный внешний вызов                ", "provider API")
+Rel_R(pushInt, kafka, "    Читает notification__v1__command                        ", "Kafka")
+Rel_L(bankInt, bank, "Единственный внешний вызов                ", "REST/SOAP/API")
+Rel_U(bankInt, kafka, "              Читает               <система>__v1__command", "Kafka")
+Rel_U(flink, kafka, "Читает события; публикует demand-supply__v1__event", "Kafka")
+Rel_R(flink, clickhouse, "Оконные агрегаты")
+Rel(flink, lake, "Валидные события", "Iceberg")
+Rel_R(lake, spark, "История и датасеты")
+Rel_U(spark, clickhouse, "Пакетные\nвитрины")
+Rel_U(exporters, kafka, "lag, ISR, DLQ")
+Rel_U(prometheus, exporters, "Сбор метрик", "HTTP scrape")
+Rel(grafana, prometheus, "Запросы SLO", "PromQL")
+Rel(grafana, loki, "Логи", "LogQL")
+
+Lay_D(edge, driver)
+Lay_D(edge, mapsInt)
+Lay_R(booking, driver)
+Lay_R(driver, payments)
+Lay_R(payments, others)
+Lay_R(others, pricing)
+Lay_D(mapsRead, mapsInt)
+Lay_D(mapsInt, pushInt)
+Lay_D(pushInt, bankInt)
+Lay_U(flink, kafka)
+Lay_R(exporters, grafana)
+Lay_R(grafana, tracing)
+SHOW_LEGEND()
+@enduml
