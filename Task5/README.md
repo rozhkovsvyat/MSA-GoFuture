@@ -5,12 +5,7 @@
 - Диаграмма C2 (C3 при необходимости) с IAM, мониторингом и потоками данных подключения партнёра → [C2: IAM, подключение партнёра и мониторинг](tenant-platform-c2.png), [C3: путь tenant context к каждому ресурсу](c3-tenant-access.png)
 - Таблица ролей и уровней доступа к данным → [матрица ролей](access-matrix.md)
 
-## Углубление
-
-- [ADR модели изоляции](ADR-005-tenant-isolation.md)
-- [Изоляция по ресурсам и отрицательные тесты](isolation.md)
-- [Подключение партнёра](onboarding.md)
-- [Мониторинг tenants](tenant-monitoring.md)
+## Коротко о решении
 
 Партнёр — организация со своими данными, пользователями с ролями, настройками,
 договором и расчётами. Таксопарк подходит всегда; банк или e-commerce — только при
@@ -29,3 +24,10 @@ API Gateway на схемах — тот же шлюз, что на [C2 Task1](.
 ![Путь tenant context](c3-tenant-access.png)
 
 [SVG](c3-tenant-access.svg) · [PlantUML](c3-tenant-access.puml)
+
+## Углубление
+
+- [ADR модели изоляции](ADR-005-tenant-isolation.md)
+- [Изоляция по ресурсам и отрицательные тесты](isolation.md)
+- [Подключение партнёра](onboarding.md)
+- [Мониторинг tenants](tenant-monitoring.md)
