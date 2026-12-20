@@ -1,14 +1,29 @@
 # Качество данных
 
+## Выбор механизмов
+
+Главная проверка стоит на Flink до озера данных: плохая запись не попадает ни в озеро,
+ни в витрины и признаки, а отбраковать её на входе дешевле, чем исправлять уже
+записанную историю. Отклонённое уходит отдельным топиком карантина `quality__v1__event`:
+записи не теряются, их можно разобрать и переиграть после исправления, а основной поток
+при этом не стоит. Остальные этапы таблицы ловят то, чего проверка на входе не видит:
+полноту партиций, свежесть и дрейф.
+
+## Контроли по этапам
+
 | Этап | Контроль | Реакция |
 |---|---|---|
-| Producer | schema registry, required envelope, enum validation | reject до публикации |
-| Kafka | duplicate eventId, ordering key, lag | inbox dedupe, alert на lag |
-| Flink | watermark, late-event window, null/range checks | side output в quarantine |
-| Lake | checksum, partition completeness, lineage | batch blocked до исправления |
-| Feature Store | freshness, drift, coverage, region scope | fallback на last-known-good feature |
-| Model | offline metrics, shadow comparison, fairness by region | rollout stop и rollback |
-| ClickHouse | reconciliation с source counts, freshness | витрина marked stale |
-| DataLens | tenant/region row policy, dashboard freshness | скрыть stale panel и alert |
+| Продюсер | Schema Registry, обязательный конверт, проверка перечислений | отказ до публикации |
+| Kafka | повтор `eventId`, ключ порядка, lag | inbox, алерт на lag |
+| Flink | watermark, окно опоздавших событий, проверки null и диапазонов, класс данных | запись в `quality__v1__event` |
+| Озеро данных | контрольная сумма, полнота партиций, lineage, watermark | пакет блокируется до исправления |
+| Хранилище признаков | свежесть, дрейф, покрытие, ячейка | последняя проверенная версия признака |
+| Модель | офлайн-метрики, сравнение в shadow, справедливость по региону | остановка выкатки и откат |
+| ClickHouse | сверка с числом событий источника, свежесть | витрина помечается устаревшей |
+| DataLens | row policy по ячейке и tenant, свежесть панели | устаревшая панель скрывается, алерт |
 
-Минимальные SLO качества: 99,9% событий проходят schema validation, 99% features моложе 60 секунд в realtime, 100% payment aggregates сверяются с ledger, доля quarantine для критических topics равна 0.1% или ниже. Метрики публикуются по `regionId`, а `tenantId` в общих панелях хешируется.
+Пороговые значения — стартовые допущения, их подтверждает нагрузочный прогон и
+прогон качества данных. Минимальные цели: 99,9 % событий проходят проверку схемы, 99 %
+признаков реального времени моложе 60 секунд, 100 % платёжных агрегатов сверяются с
+ledger, доля карантина для критических топиков — 0,1 % или ниже. Метрики публикуются
+по `cellId`, а `tenantId` в общих панелях хешируется.
